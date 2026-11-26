@@ -61,7 +61,14 @@ struct AdaptiveDock:View {
         HStack(spacing:8){
             if m.experience.dockStyle=="ColorOS"{group([0])}
             if !ids.isEmpty{group(ids)}
-            Button(action:settings){Image(systemName:"gearshape.fill").font(.title3).frame(width:48,height:54)}.buttonStyle(.plain).modifier(DockSurface()).accessibilityLabel("Configurações")
+            Button(action:settings){
+                Image(systemName:"gearshape.fill").font(.title3)
+                    .frame(width:48,height:54)
+                    .modifier(DockSurface())
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel("Configurações")
+                .accessibilityIdentifier("dock-settings")
         }.padding(.horizontal,8).padding(.vertical,5).frame(maxWidth:.infinity).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     func group(_ ids:[Int])->some View {
