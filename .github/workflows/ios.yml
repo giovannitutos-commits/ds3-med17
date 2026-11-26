@@ -23,13 +23,13 @@ jobs:
       - name: Select Xcode with iOS 26 SDK
         run: |
           python3 - <<'PY'
-          import pathlib,re,subprocess
+          import pathlib,json,subprocess
           options=[]
           for p in pathlib.Path('/Applications').glob('Xcode*.app'):
               dev=p/'Contents/Developer'
-              result=subprocess.run(['xcrun','--sdk','iphoneos','--show-sdk-version'],env={**__import__('os').environ,'DEVELOPER_DIR':str(dev)},capture_output=True,text=True)
-              if result.returncode==0:
-                  version=tuple(int(x) for x in result.stdout.strip().split('.'))
+              sdk=dev/'Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/SDKSettings.json'
+              if sdk.exists():
+                  version=tuple(int(x) for x in json.loads(sdk.read_text())['Version'].split('.'))
                   if version[0]>=26:options.append((version,str(dev)))
           if not options:raise SystemExit('An Xcode installation with iOS SDK 26+ is required for native Liquid Glass.')
           chosen=max(options)[1]

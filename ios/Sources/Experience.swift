@@ -127,7 +127,7 @@ struct ComparisonView:View {
 }
 extension Dashboard {
     func markRecordingEvent(){
-        guard connected,prefs.recording,let current=sessions.first else{return}
+        guard connected,prefs.recording,recordStarted != nil,let current=sessions.first else{return}
         do{let at=Date();let millis=String(Int64(at.timeIntervalSince1970*1000));let text=Store.csv([millis,"event",profile.name,"__event__","","","Evento manual",millis,"","0","event"]);let file=try FileHandle(forWritingTo:Store.url(current.filename));defer{try? file.close()};try file.seekToEnd();try file.write(contentsOf:Data(text.utf8));message="Evento marcado em "+at.formatted()}catch{self.error=error.localizedDescription}
     }
 }

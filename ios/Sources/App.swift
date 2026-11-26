@@ -111,7 +111,7 @@ struct ParameterTile:View {
             else {VStack(spacing:2){HStack{Text(p.title).font(.system(size:tile.fontSize)).lineLimit(2);Spacer(minLength:4);extrema.font(.system(size:9)).foregroundStyle(.secondary);Text(data.0+(units ? " "+data.1:"")).font(.system(size:tile.fontSize,weight:.semibold)).monospacedDigit().foregroundStyle(Color(hex:tile.color=="#BFF078" ? m.prefs.accent:tile.color)).lineLimit(1).minimumScaleFactor(0.5)};if tile.style=="bar"{GeometryReader{g in let value=m.fresh(p.label)?.value;let ratio=value.map{min(1,max(0,($0-tile.minimum)/max(0.001,tile.maximum-tile.minimum)))} ?? 0;ZStack(alignment:.leading){Capsule().fill(.gray.opacity(0.2));Capsule().fill(Color(hex:tile.color=="#BFF078" ? m.prefs.accent:tile.color)).frame(width:g.size.width*ratio)}}.frame(height:4)}}.padding(7)}
         }.background(alarm ? Color.red.opacity(0.35):Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:10)).overlay{RoundedRectangle(cornerRadius:10).stroke(alarm ? .red:Color.primary.opacity(0.08),lineWidth:1)}.onTapGesture{detail=true}.sheet(isPresented:$detail){NavigationStack{ParameterDetail(p:p).toolbar{Button("Concluir"){detail=false}}}}.contextMenu{NavigationLink("Ajustar parâmetro"){TileEditor(key:p.label,landscape:landscape)}}
     }
-    @ViewBuilder var extrema:some View {if tile.showExtrema,let e=m.extrema[p.label]{Text("↓ \(number(e.0,0))  ↑ \(number(e.1,0))").lineLimit(1).minimumScaleFactor(0.5)}}
+    @ViewBuilder var extrema:some View {if tile.showExtrema,let e=m.extrema[p.label]{Text("↓ \(number(e.0,0))  ↑ \(number(e.1,0)) \(p.unit) ECU").lineLimit(1).minimumScaleFactor(0.5)}}
 }
 struct MetersView:View {
     @EnvironmentObject var m:Dashboard
