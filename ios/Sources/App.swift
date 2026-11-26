@@ -14,27 +14,46 @@ struct GlassControl:ViewModifier {
 }
 struct RootView:View {
     @EnvironmentObject var m:Dashboard
-    @State private var settings=false;@State private var tab=0
+    @State private var settings=false;@State private var intro=false;@State private var connection=false
     var body:some View {
-        TabView(selection:$tab){
-            shell("FrenchDiag"){PanelView()}.tabItem{Label("Painel",systemImage:"square.grid.2x2.fill")}.tag(0)
-            shell("Motor"){MotorView()}.tabItem{Label("Motor",systemImage:"engine.combustion")}.tag(1)
-            shell("Falhas"){FaultsView()}.tabItem{Label("Falhas",systemImage:"exclamationmark.triangle")}.tag(2)
-            shell("Registros"){HistoryView()}.tabItem{Label("Registros",systemImage:"list.bullet.rectangle")}.tag(3)
-            shell("Medidores"){MetersView()}.tabItem{Label("Medidores",systemImage:"gauge.with.dots.needle.67percent")}.tag(4)
+        ZStack {
+            if let image=UIImage(contentsOfFile:Store.url("background.jpg").path){Image(uiImage:image).resizable().scaledToFill().ignoresSafeArea().overlay(Color.black.opacity(m.experience.dim)).allowsHitTesting(false)}
+            NavigationStack {
+                Group {switch m.activePage {
+                case 1:ClusterCanvasView()
+                case 2:DiagnosticHomeView()
+                case 3:WorkshopHomeView()
+                case 4:HistoryView()
+                default:PanelView()
+                }}.navigationTitle(DockDestination.all[min(4,max(0,m.activePage))].title).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.topBarLeading){VStack(alignment:.leading){Text("FrenchDiag").font(.headline);Text(m.profile.name).font(.caption2)}}
+                    ToolbarItem(placement:.principal){Button{connection=true}label:{HStack(spacing:5){Circle().fill(m.connected ? .green:m.connecting ? .orange:.gray).frame(width:7,height:7);Text(m.connectionStage).font(.caption).lineLimit(1)}.padding(7).modifier(GlassControl())}.accessibilityLabel("Estado da conexão")}
+                    ToolbarItemGroup(placement:.topBarTrailing){
+                        Button{m.prefs.recording.toggle();m.save()}label:{Image(systemName:m.prefs.recording ? "record.circle.fill":"record.circle").foregroundStyle(m.prefs.recording ? Color.red:Color.primary)}.accessibilityLabel(m.prefs.recording ? "Pausar gravação":"Iniciar gravação")
+                        if !m.faults.isEmpty{Button{m.activePage=2}label:{Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)}.accessibilityLabel("Falhas detectadas")}
+                    }
+                }
+                .safeAreaInset(edge:.bottom){AdaptiveDock(selection:$m.activePage,settings:{settings=true})}
+            }
         }
         .sheet(isPresented:$settings){NavigationStack{SettingsView().toolbar{ToolbarItem(placement:.confirmationAction){Button("Concluir"){m.save();settings=false}}}}}
+        .sheet(isPresented:$connection){NavigationStack{ConnectionDetailView().toolbar{Button("Concluir"){connection=false}}}}
+        .fullScreenCover(isPresented:$intro){IntroductionView()}
         .background(ShareBridge(url:m.share){m.share=nil}.frame(width:0,height:0))
         .alert(m.error == nil ? "Resultado":"FrenchDiag",isPresented:Binding(get:{m.error != nil || m.message != nil},set:{if !$0{m.error=nil;m.message=nil}})){Button("OK"){m.error=nil;m.message=nil}}message:{Text(m.error ?? m.message ?? "")}
-        .task{m.autoConnect()}
+        .task{intro = !m.experience.introductionSeen && !ProcessInfo.processInfo.arguments.contains("-ui-testing");m.autoConnect()}
     }
-    func shell<V:View>(_ title:String,@ViewBuilder content:()->V)->some View {
-        NavigationStack{content().navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar{
-            ToolbarItem(placement:.topBarLeading){Circle().fill(m.connected ? .green:m.connecting ? .orange:.gray).frame(width:9,height:9).accessibilityLabel(m.status)}
-            ToolbarItem(placement:.principal){VStack(spacing:0){Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7);Text(m.profile.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)}}
-            ToolbarItem(placement:.topBarTrailing){Button{settings=true}label:{Image(systemName:"gearshape")}.accessibilityLabel("Configurações")}
-        }}
-    }
+}
+struct DiagnosticHomeView:View {
+    var body:some View{List{NavigationLink{FaultsView()}label:{Label("Códigos de falha · DTC",systemImage:"checklist")};NavigationLink{MotorView()}label:{Label("Sensores e central",systemImage:"engine.combustion")};NavigationLink{GraphsView()}label:{Label("Gráficos ao vivo",systemImage:"chart.xyaxis.line")};NavigationLink{ComparisonView()}label:{Label("Comparar solicitado × medido",systemImage:"waveform.path")};NavigationLink{ModulesView()}label:{Label("Centrais secundárias",systemImage:"cpu")};NavigationLink{TPMSView()}label:{Label("Pressão dos pneus",systemImage:"car.side")}}}
+}
+struct WorkshopHomeView:View {
+    var body:some View{List{NavigationLink{WorkshopView()}label:{Label("Relatório antes / depois",systemImage:"doc.text.magnifyingglass")};NavigationLink{MotorView()}label:{Label("Procedimentos e testes",systemImage:"wrench.and.screwdriver")};NavigationLink{TripsView()}label:{Label("Viagens, mapa e consumo",systemImage:"map")};NavigationLink{CommunicationView()}label:{Label("Registro de comunicação",systemImage:"terminal")}}}
+}
+struct TPMSView:View {
+    @EnvironmentObject var m:Dashboard
+    var body:some View{List{Toggle("Consultar TPMS nesta tela",isOn:$m.prefs.tpms);Text("As consultas de pneus ficam pausadas ao sair desta tela para priorizar o motor.").font(.caption);ForEach(Catalog.tpms.usable){p in LabeledContent(p.title,value:m.display(p,m.readings[p.label]).0+" "+p.unit)};Text(m.tpmsNotice)}.navigationTitle("Pneus TPMS").onAppear{m.showTPMS=true}.onDisappear{m.showTPMS=false;m.save()}}
 }
 struct ShareSheet:UIViewControllerRepresentable {let url:URL;func makeUIViewController(context:Context)->UIActivityViewController{UIActivityViewController(activityItems:[url],applicationActivities:nil)};func updateUIViewController(_ controller:UIActivityViewController,context:Context){}}
 struct ShiftStrip:View {
@@ -68,10 +87,11 @@ struct PanelView:View {
     var body:some View {GeometryReader{g in let landscape=g.size.width>g.size.height;let config=m.layout(landscape)
         ScrollView{VStack(spacing:5){
             if m.connecting{ProgressView(m.status).padding()}
+            if !m.connected,!m.readings.isEmpty{Label("Últimas leituras · "+(m.readings.values.map{$0.at}.max()?.formatted() ?? ""),systemImage:"clock.arrow.circlepath").font(.caption).foregroundStyle(.secondary).padding(8)}
             if !m.connected && !m.connecting {HStack{Text(m.status).font(.caption).foregroundStyle(.secondary);Spacer();Button("Conectar"){m.connect()}.buttonStyle(.bordered)}.padding(.vertical,4)}
             if m.prefs.shiftEnabled && config.shiftPosition==0{ShiftStrip()}
             SpanLayout(columns:config.columns,spacing:config.dense ? 3:8){
-                ForEach(config.selected,id:\.self){key in if let p=m.params.first(where:{$0.label==key}){let tile=config.tiles[key] ?? Tile();ParameterTile(p:p,tile:tile,units:config.showUnits,shortLabels:config.shortLabels).layoutValue(key:SpanKey.self,value:tile.style=="card" ? tile.span:config.columns)}}
+                ForEach(config.selected,id:\.self){key in if let p=m.params.first(where:{$0.label==key}){let tile=config.tiles[key] ?? Tile();ParameterTile(p:p,tile:tile,units:config.showUnits,shortLabels:config.shortLabels,landscape:landscape).layoutValue(key:SpanKey.self,value:tile.style=="card" ? tile.span:config.columns)}}
             }
             if m.prefs.shiftEnabled && config.shiftPosition>0{ShiftStrip()}
             if !m.tpmsNotice.isEmpty{Text(m.tpmsNotice).font(.caption).foregroundStyle(.orange).padding(6)}
@@ -82,13 +102,14 @@ struct PanelView:View {
 }
 struct ParameterTile:View {
     @EnvironmentObject var m:Dashboard
-    let p:Param;let tile:Tile;let units:Bool;var shortLabels=true
+    @State private var detail=false
+    let p:Param;let tile:Tile;let units:Bool;var shortLabels=true;var landscape=false
     var body:some View {
         let data=m.display(p,m.readings[p.label]);let alarm=m.alarmOn(p)
         Group {
-            if tile.style=="card" {VStack(alignment:.leading,spacing:4){Text(PanelLabel.title(p,short:shortLabels,span:tile.span)).font(.system(size:max(9,tile.fontSize-4))).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true);HStack(alignment:.firstTextBaseline,spacing:2){Text(data.0).font(.system(size:tile.fontSize,weight:.semibold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5);if units{Text(data.1).font(.system(size:max(8,tile.fontSize-5))).lineLimit(1).minimumScaleFactor(0.5)}}.foregroundStyle(Color(hex:tile.color));extrema.font(.system(size:9)).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).padding(6).frame(minHeight:68)}
+            if tile.style=="card" {VStack(alignment:.leading,spacing:4){Text(PanelLabel.title(p,short:shortLabels,span:tile.span)).font(.system(size:max(9,tile.fontSize-4))).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true);HStack(alignment:.firstTextBaseline,spacing:2){Text(data.0).font(.system(size:tile.fontSize,weight:.bold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5);if units{Text(data.1).font(.system(size:max(8,tile.fontSize-5))).lineLimit(1).minimumScaleFactor(0.5)}}.foregroundStyle(Color(hex:tile.color));extrema.font(.system(size:9)).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).padding(6).frame(minHeight:68)}
             else {VStack(spacing:2){HStack{Text(p.title).font(.system(size:tile.fontSize)).lineLimit(2);Spacer(minLength:4);extrema.font(.system(size:9)).foregroundStyle(.secondary);Text(data.0+(units ? " "+data.1:"")).font(.system(size:tile.fontSize,weight:.semibold)).monospacedDigit().foregroundStyle(Color(hex:tile.color)).lineLimit(1).minimumScaleFactor(0.5)};if tile.style=="bar"{GeometryReader{g in let value=m.fresh(p.label)?.value;let ratio=value.map{min(1,max(0,($0-tile.minimum)/max(0.001,tile.maximum-tile.minimum)))} ?? 0;ZStack(alignment:.leading){Capsule().fill(.gray.opacity(0.2));Capsule().fill(Color(hex:tile.color)).frame(width:g.size.width*ratio)}}.frame(height:4)}}.padding(7)}
-        }.background(alarm ? Color.red.opacity(0.35):Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:10)).overlay{RoundedRectangle(cornerRadius:10).stroke(alarm ? .red:Color.primary.opacity(0.08),lineWidth:1)}.contextMenu{NavigationLink("Ajustar parâmetro"){TileEditor(key:p.label,landscape:false)}}
+        }.background(alarm ? Color.red.opacity(0.35):Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:10)).overlay{RoundedRectangle(cornerRadius:10).stroke(alarm ? .red:Color.primary.opacity(0.08),lineWidth:1)}.onTapGesture{detail=true}.sheet(isPresented:$detail){NavigationStack{ParameterDetail(p:p).toolbar{Button("Concluir"){detail=false}}}}.contextMenu{NavigationLink("Ajustar parâmetro"){TileEditor(key:p.label,landscape:landscape)}}
     }
     @ViewBuilder var extrema:some View {if tile.showExtrema,let e=m.extrema[p.label]{Text("↓ \(number(e.0,0))  ↑ \(number(e.1,0))").lineLimit(1).minimumScaleFactor(0.5)}}
 }
@@ -119,7 +140,7 @@ struct DialView:View {
         VStack(spacing:0){Text(p?.title ?? meter.key).font(.headline).lineLimit(2).minimumScaleFactor(0.6);GeometryReader{g in let side=min(g.size.width,g.size.height);ZStack{
             Circle().trim(from:0,to:0.75).stroke(Color.gray.opacity(0.22),style:StrokeStyle(lineWidth:max(7,side*0.045),lineCap:.round)).rotationEffect(.degrees(135))
             if let v=value{Circle().trim(from:0,to:0.75*ratio).stroke(Color(hex:v>=meter.maximum ? meter.maxHex:band),style:StrokeStyle(lineWidth:max(7,side*0.045),lineCap:.round)).rotationEffect(.degrees(135))}
-            VStack(spacing:3){Text(p.map{m.display($0,r).0} ?? "—").font(.system(size:max(24,side*0.19),weight:.semibold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5);Text(p.map{m.display($0,r).1} ?? "").font(.system(size:max(12,side*0.065))).foregroundStyle(.secondary)}.padding(side*0.1)
+            VStack(spacing:3){Text(p.map{m.display($0,r).0} ?? "—").font(.system(size:max(24,side*0.19),weight:.bold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5);Text(p.map{m.display($0,r).1} ?? "").font(.system(size:max(12,side*0.065))).foregroundStyle(.secondary)}.padding(side*0.1)
         }.frame(width:side,height:side).frame(maxWidth:.infinity,maxHeight:.infinity)};HStack{Text(axis(meter.minimum));Spacer();Text(axis(meter.maximum))}.font(.caption2).foregroundStyle(.secondary).padding(.horizontal,12)}.padding(8)
     }
 }

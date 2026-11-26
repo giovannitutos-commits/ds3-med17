@@ -7,7 +7,7 @@ struct Param: Codable, Identifiable, Hashable {
     var shift: Int; var mask: Int; var frequency: Int
     var id: String { label }
     enum CodingKeys: String, CodingKey { case label, description, command, unit, start, end, kind, style, scale, limit, offset, transform, shift, mask, frequency; case enums = "enum" }
-    var title: String {label=="AutoSelector" ? "Seletor P/R/N/D":Catalog.titles[label] ?? label}
+    var title: String {label=="AutoSelector" ? "Seletor P/R/N/D":Catalog.titles[label] ?? (description.isEmpty ? label:description)}
     var numeric: Bool { kind != "text" && enums.isEmpty && !["indicator","learning"].contains(style) }
 }
 struct Profile: Codable, Identifiable, Hashable {
@@ -69,7 +69,7 @@ final class Catalog {
         return result
     }
     static func genericParam(_ id:String,_ title:String,_ unit:String,_ limit:Int) -> Param { Param(label:id,description:title,command:"01"+id,unit:unit,start:0,end:0,kind:"double",style:"text",scale:1,limit:limit,offset:0,transform:0,enums:[:],shift:0,mask:0,frequency:1) }
-    static let generic = Profile(name:"OBD-II",category:0,parameters:[genericParam("0C","Rotação","rpm",6000),genericParam("05","Arrefecimento","°C",140),genericParam("0D","Velocidade","km/h",240),genericParam("04","Carga do motor","%",100),genericParam("42","Tensão da ECU","V",16),genericParam("0F","Temperatura da admissão","°C",100),genericParam("0B","Pressão MAP","kPa",255),genericParam("10","Fluxo de ar","g/s",100),genericParam("11","Borboleta","%",100),genericParam("2F","Combustível","%",100),genericParam("5E","Vazão combustível","l/h",50)])
+    static let generic = Profile(name:"OBD-II",category:0,parameters:[genericParam("0C","Rotação","rpm",6000),genericParam("05","Arrefecimento","°C",140),genericParam("0D","Velocidade","km/h",240),genericParam("04","Carga do motor","%",100),genericParam("42","Tensão da ECU","V",16),genericParam("0F","Temperatura da admissão","°C",100),genericParam("0B","Pressão MAP","kPa",255),genericParam("10","Fluxo de ar","g/s",100),genericParam("11","Borboleta","%",100),genericParam("2F","Combustível","%",100),genericParam("5E","Vazão combustível","l/h",50),genericParam("33","Pressão atmosférica","kPa",120)])
     static let tpms = Profile(name:"TPMS_6AF",category:9,parameters:zip(["P_FLpressure","P_FRpressure","P_RLpressure","P_RRpressure","P_FLtemperature","P_FRtemperature","P_RLtemperature","P_RRtemperature"],["22D610","22D60F","22D612","22D611","22D60E","22D60D","22D60C","22D60B"]).map { key,cmd in Param(label:key,description:"TPMS CAN 6AF · " + cmd,command:cmd,unit:key.contains("pressure") ? "psi" : "°C",start:8,end:key.contains("pressure") ? 12 : 10,kind:"double",style:"card",scale:1,limit:key.contains("pressure") ? 50 : 100,offset:0,transform:0,enums:[:],shift:0,mask:0,frequency:1) })
     static let titles: [String:String] = {
         guard let url=Bundle.main.url(forResource:"titles",withExtension:"json"),let data=try? Data(contentsOf:url) else{return [:]}
@@ -78,27 +78,51 @@ final class Catalog {
 }
 
 enum Decoder {
+    // Keep ELM numbered messages strict, and assemble ISO-TP separately per CAN sender.
     static func messages(_ raw:String) -> [String] {
-        var result:[String] = []; var advertised:Int?; var next=0; var bad=false; var chunks:[String] = []
+        var result:[String]=[];var advertised:Int?;var next=0;var bad=false;var chunks:[String]=[]
+        var frames:[String:(length:Int,next:Int,data:[UInt8])]=[:]
         func finish() {
             let payload=chunks.joined()
-            let shape=chunks.dropLast().enumerated().allSatisfy{$0.element.count == ($0.offset == 0 ? 12 : 14)}
-            if !chunks.isEmpty, !bad, let n=advertised, payload.count == n*2, (chunks.count == 1 || shape) { result.append(payload) }
+            let shape=chunks.dropLast().enumerated().allSatisfy{$0.element.count == ($0.offset == 0 ? 12:14)}
+            if !chunks.isEmpty,!bad,let n=advertised,payload.count==n*2,(chunks.count==1 || shape){result.append(payload)}
             chunks=[];next=0;bad=false;advertised=nil
         }
+        func bytes(_ text:String)->[UInt8] {stride(from:0,to:text.count,by:2).compactMap{UInt8(text.slice($0,$0+2),radix:16)}}
+        func hex(_ values:[UInt8])->String {values.map{String(format:"%02X",$0)}.joined()}
         for line in raw.uppercased().replacingOccurrences(of:">",with:"\n").components(separatedBy:.newlines) {
-            let text=line.trimmingCharacters(in:.whitespaces)
-            if text.isEmpty { continue }
+            let text=line.trimmingCharacters(in:.whitespaces);if text.isEmpty{continue}
             let a=text.components(separatedBy:":")
-            if a.count == 2, let index=Int(a[0],radix:16) {
-                let data=a[1].replacingOccurrences(of:" ",with:"")
-                if index != next || !(2...14).contains(data.count) || data.count%2 != 0 || !data.hex { bad=true }
-                chunks.append(data);next+=1
-            } else {
-                let compact=text.replacingOccurrences(of:" ",with:"")
-                if compact.count == 3 && compact.hex { finish();advertised=Int(compact,radix:16) }
-                else { finish();if compact.count>=2 && compact.count%2 == 0 && compact.hex { result.append(compact) } }
+            if a.count==2,let index=Int(a[0],radix:16),a[0].count<=2 {
+                let data=a[1].filter{!$0.isWhitespace}
+                if index != next || !(2...14).contains(data.count) || data.count%2 != 0 || !data.hex{bad=true}
+                chunks.append(data);next+=1;continue
             }
+            let compact=text.filter{!$0.isWhitespace}
+            let words=text.split(whereSeparator:{$0.isWhitespace}).map(String.init)
+            var sender:String?;var payload=""
+            if let first=words.first,words.count>1,(first.count==3 || first.count==8),first.hex {
+                sender=first;var tail=Array(words.dropFirst())
+                if tail.first?.count==1{tail.removeFirst()} // Optional DLC from ATD1.
+                payload=tail.joined()
+            }else if compact.count>5,compact.count%2==1,compact.prefix(3).allSatisfy({"0123456789ABCDEF".contains($0)}) {
+                sender=String(compact.prefix(3));payload=String(compact.dropFirst(3))
+            }else if compact.hasPrefix("18DA"),compact.count>10,compact.count%2==0 {
+                sender=String(compact.prefix(8));payload=String(compact.dropFirst(8))
+            }
+            if let sender=sender,payload.hex,payload.count%2==0 {
+                finish();let data=bytes(payload);guard let first=data.first else{continue}
+                switch first>>4 {
+                case 0:let n=Int(first&15);if n>0,data.count>=n+1{result.append(hex(Array(data[1...n])))}
+                case 1:if data.count>=2{let n=Int(first&15)*256+Int(data[1]);if n>6,n<=4095{frames[sender]=(n,1,Array(data.dropFirst(2)))}}
+                case 2:if var frame=frames[sender]{if Int(first&15) != frame.next{frames.removeValue(forKey:sender);continue};frame.data+=data.dropFirst();frame.next=(frame.next+1)%16;if frame.data.count>=frame.length{result.append(hex(Array(frame.data.prefix(frame.length))));frames.removeValue(forKey:sender)}else{frames[sender]=frame}}
+                case 3:break
+                default:result.append(payload) // Adapter already removed PCI.
+                }
+                continue
+            }
+            if compact.count==3,compact.hex{finish();advertised=Int(compact,radix:16)}
+            else{finish();if compact.count>=2,compact.count%2==0,compact.hex{result.append(compact)}}
         }
         finish();return result
     }
@@ -160,7 +184,7 @@ enum Decoder {
         guard let msg=messages(raw).first(where:{$0.hasPrefix("41"+pid)}) else{return nil}
         let data=String(msg.dropFirst(4));let b=stride(from:0,to:data.count,by:2).compactMap{Int(data.slice($0,min($0+2,data.count)),radix:16)}
         guard let a=b.first else{return nil};let pair=b.count>=2 ? Double(a*256+b[1]):nil
-        switch pid {case "0C":return pair.map{$0/4};case "0D","0B":return Double(a);case "05","0F":return Double(a-40);case "04","11","2F":return Double(a)*100/255;case "10":return pair.map{$0/100};case "5E":return pair.map{$0*0.05};case "42":return pair.map{$0/1000};default:return nil}
+        switch pid {case "0C":return pair.map{$0/4};case "0D","0B","33":return Double(a);case "05","0F":return Double(a-40);case "04","11","2F":return Double(a)*100/255;case "10":return pair.map{$0/100};case "5E":return pair.map{$0*0.05};case "42":return pair.map{$0/1000};default:return nil}
     }
     static func code(_ n:Int)->String { String(Array("PCBU")[(n>>14)&3])+String((n>>12)&3)+String(format:"%03X",n&0xfff) }
     static func faults(_ raw:String,_ cmd:String,definitions:[Int:[String]])->[Fault]? {
@@ -175,15 +199,13 @@ enum Decoder {
     }
     static func supported(_ raw:String,base:Int)->Set<String>? {
         let prefix="41"+String(format:"%02X",base)
-        guard let message=messages(raw).first(where:{$0.hasPrefix(prefix)}),message.count>=12 else{return nil}
-        let bytes=stride(from:4,to:12,by:2).compactMap{Int(message.slice($0,$0+2),radix:16)}
-        guard bytes.count==4 else{return nil}
+        let replies=messages(raw).filter{$0.hasPrefix(prefix) && $0.count>=12}
+        guard !replies.isEmpty else{return nil}
         var supported=Set<String>()
-        for offset in 1...32 {
-            let index:Int=(offset-1)/8
-            let shift:Int=7-(offset-1)%8
-            let bit:Int=(bytes[index]>>shift)&1
-            if bit==1{supported.insert(String(format:"%02X",base+offset))}
+        for message in replies {
+            let bytes=stride(from:4,to:12,by:2).compactMap{Int(message.slice($0,$0+2),radix:16)}
+            guard bytes.count==4 else{continue}
+            for offset in 1...32 where (bytes[(offset-1)/8]>>(7-(offset-1)%8))&1==1{supported.insert(String(format:"%02X",base+offset))}
         }
         return supported
     }

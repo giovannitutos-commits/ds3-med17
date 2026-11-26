@@ -17,6 +17,7 @@ extension ELMCommands {
     private var peripheral:CBPeripheral?; private var tx:CBCharacteristic?; private var rx:CBCharacteristic?
     private var connected:CheckedContinuation<Void,Error>?; private var pending:CheckedContinuation<String,Error>?
     private var recovering=false
+    private var outgoing:[Data]=[];private var writing=false
     private var response=""; private var deadline:Task<Void,Never>?; private var connectionDeadline:Task<Void,Never>?
     private var generation=0
     var writeUUID="";var notifyUUID=""
@@ -69,7 +70,9 @@ extension ELMCommands {
     }
     func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor characteristic:CBCharacteristic,error:Error?){if let e=error{fail(e)}else if characteristic === rx && characteristic.isNotifying{finishConnection()}}
     func peripheral(_ p:CBPeripheral,didUpdateValueFor characteristic:CBCharacteristic,error:Error?){if let e=error{fail(e)}else if characteristic === rx,let data=characteristic.value{ingest(data)}}
-    func peripheral(_ p:CBPeripheral,didWriteValueFor characteristic:CBCharacteristic,error:Error?){if let e=error{fail(e)}}
+    func peripheral(_ p:CBPeripheral,didWriteValueFor characteristic:CBCharacteristic,error:Error?){if let e=error{outgoing=[];writing=false;fail(e)}else{writing=false;flushBLE()}}
+    func peripheralIsReady(toSendWriteWithoutResponse p:CBPeripheral){flushBLE()}
+    private func flushBLE(){guard let p=peripheral,let tx=tx,!writing,!outgoing.isEmpty else{return};let type:CBCharacteristicWriteType=tx.properties.contains(.write) ? .withResponse:.withoutResponse;if type == .withoutResponse && !p.canSendWriteWithoutResponse{return};let chunk=outgoing.removeFirst();writing=type == .withResponse;p.writeValue(chunk,for:tx,type:type);if type == .withoutResponse{flushBLE()}}
     private func receiveTCP(_ c:NWConnection){
         c.receive(minimumIncompleteLength:1,maximumLength:65536){[weak self]data,_,complete,error in Task{@MainActor in
             guard let self=self,self.tcp === c else{return};if let data=data{self.ingest(data)};if let e=error{self.fail(e)}else if complete{self.fail(AppError("Adaptador encerrou a conexão."))}else{self.receiveTCP(c)}
@@ -106,10 +109,10 @@ extension ELMCommands {
     }
     private func send(_ data:Data){
         if let c=tcp{c.send(content:data,completion:.contentProcessed{[weak self]error in if let error=error{Task{@MainActor in self?.fail(error)}}})}
-        else if let p=peripheral,let tx=tx{let type:CBCharacteristicWriteType=tx.properties.contains(.write) ? .withResponse:.withoutResponse;let size=p.maximumWriteValueLength(for:type);if data.count>size{fail(AppError("Comando excede o MTU BLE; use Wi-Fi para esta rotina."))}else{p.writeValue(data,for:tx,type:type)}}else{fail(AppError("Adaptador desconectado."))}
+        else if let p=peripheral,let tx=tx{let type:CBCharacteristicWriteType=tx.properties.contains(.write) ? .withResponse:.withoutResponse;let size=p.maximumWriteValueLength(for:type);guard size>0 else{fail(AppError("MTU BLE inválido."));return};outgoing += stride(from:0,to:data.count,by:size).map{data.subdata(in:$0..<min($0+size,data.count))};flushBLE()}else{fail(AppError("Adaptador desconectado."))}
     }
     func fail(_ error:Error){deadline?.cancel();connectionDeadline?.cancel();let c=connected;connected=nil;let p=pending;pending=nil;c?.resume(throwing:error);p?.resume(throwing:error)}
-    func close(){generation+=1;fail(AppError("Conexão encerrada."));let c=tcp;tcp=nil;c?.stateUpdateHandler=nil;c?.cancel();if let p=peripheral{peripheral=nil;central?.cancelPeripheralConnection(p)};tx=nil;rx=nil}
+    func close(){outgoing=[];writing=false;generation+=1;fail(AppError("Conexão encerrada."));let c=tcp;tcp=nil;c?.stateUpdateHandler=nil;c?.cancel();if let p=peripheral{peripheral=nil;central?.cancelPeripheralConnection(p)};tx=nil;rx=nil}
 }
 
 @MainActor final class PSASession {
@@ -131,16 +134,16 @@ extension ELMCommands {
         }else {
             try await ok(protocolName=="KWP rápido" ? "ATSP5":"ATSP4");try await ok("ATSH8110F1");try await ok("ATSW00");if protocolName=="KWP rápido"{_ = try await elm.command("ATFI",timeout:8)}
         }
-        for c in ["81","1003","10C0"] + (protocolName.hasPrefix("CAN") ? []:["10A4"]) {let raw=try await elm.command(c,timeout:6);if Decoder.body(raw,c) != nil{keepAlive=c=="1003" ? "3E00":"3E"}}
+        for c in ["81","1003","10C0"] + (protocolName.hasPrefix("CAN") ? []:["10A4"]) {let raw=try await elm.command(c,timeout:3,recoverTimeout:true);if Decoder.body(raw,c) != nil{keepAlive=c=="1003" ? "3E00":"3E"}}
         last=Date()
     }
     func request(_ cmd:String,timeout:Double=5) async throws -> String {
-        if !keepAlive.isEmpty && cmd != keepAlive && Date().timeIntervalSince(last)>1.8{_ = try await elm.command(keepAlive,timeout:3.5)}
-        let raw=try await elm.command(cmd,timeout:timeout);last=Date();return raw
+        if !keepAlive.isEmpty && cmd != keepAlive && Date().timeIntervalSince(last)>1.8{_ = try await elm.command(keepAlive,timeout:3.5,recoverTimeout:true)}
+        let raw=try await elm.command(cmd,timeout:timeout,recoverTimeout:true);last=Date();return raw
     }
-    func identify() async throws -> Profile? {
+    func identify(maximumQueries:Int=5) async throws -> Profile? {
         var candidates:[String]=[]
-        for cmd in ["2180","21FE","22F080","22F0FE","22F1A0"] {
+        for cmd in ["2180","21FE","22F080","22F0FE","22F1A0"].prefix(maximumQueries) {
             let raw=try await request(cmd);guard let canonical=Decoder.canonical(raw,cmd) else{continue}
             let ranges:[(Int,Int)]=cmd=="2180" ? [(20,30),(6,16)] : cmd=="21FE" ? [(48,54)] : cmd=="22F080" ? [(22,32),(8,18)] : cmd=="22F0FE" ? [(50,56)]:[(126,136)]
             for (a,b) in ranges where canonical.count>=b{candidates.append(canonical.slice(a,b))}

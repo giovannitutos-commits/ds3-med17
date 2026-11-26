@@ -38,7 +38,7 @@ enum CSV {
 struct HistoryView:View {
     @EnvironmentObject var m:Dashboard;@State private var importing=false
     var body:some View{List{
-        Section {Toggle("Gravar leituras",isOn:$m.prefs.recording).onChange(of:m.prefs.recording){_,_ in m.save()};Text("Amostras gravadas nesta conexão: \(m.samples)").font(.caption);Button("Importar CSV do Android / outro aplicativo"){importing=true};NavigationLink("Histórico de alarmes"){AlarmHistoryView()};NavigationLink("Capturas de oficina"){WorkshopView()}}
+        Section {RecordingCard();Button("Importar CSV do Android / outro aplicativo"){importing=true};NavigationLink("Histórico de alarmes"){AlarmHistoryView()};NavigationLink("Capturas de oficina"){WorkshopView()}}
         Section("Sessões"){ForEach(m.sessions){s in NavigationLink{SessionDetail(session:s)}label:{VStack(alignment:.leading){Text(s.profile);Text(s.at.formatted()+" · \(s.rows) leituras").font(.caption).foregroundStyle(.secondary)}}}.onDelete{indices in guard !m.prefs.recording else{m.error="Encerre a gravação antes de excluir sessões.";return};for i in indices{try? FileManager.default.removeItem(at:Store.url(m.sessions[i].filename));try? FileManager.default.removeItem(at:Store.url(m.sessions[i].filename+".original"))};m.sessions.remove(atOffsets:indices);do{try Store.save(m.sessions,"sessions.json")}catch{m.error=error.localizedDescription}}}
     }.fileImporter(isPresented:$importing,allowedContentTypes:[.commaSeparatedText,.plainText,.data]){result in do{let url=try result.get();let info=try CSV.importFile(url);m.sessions.insert(info,at:0);try Store.save(m.sessions,"sessions.json")}catch{m.error=error.localizedDescription}}}
 }

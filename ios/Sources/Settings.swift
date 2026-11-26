@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView:View {
     @EnvironmentObject var m:Dashboard
     var body:some View {Form {
+        Section("Acesso rápido"){NavigationLink{FunctionsGuideView()}label:{Label("Guia de funções",systemImage:"questionmark.circle")};NavigationLink{DockSettingsView()}label:{Label("Temas e navegação",systemImage:"paintpalette")};NavigationLink{ConnectionDetailView()}label:{Label("Diagnóstico da conexão",systemImage:"antenna.radiowaves.left.and.right")}}
         Section("Conexão com o carro") {
             Picker("Tipo",selection:$m.prefs.transport){Text("Wi-Fi").tag("Wi-Fi");Text("Bluetooth LE").tag("BLE")}.disabled(m.connected || m.connecting)
             if m.prefs.transport=="Wi-Fi"{TextField("Endereço IP",text:$m.prefs.host).keyboardType(.URL).textInputAutocapitalization(.never);TextField("Porta",text:$m.prefs.port).keyboardType(.numberPad)}
@@ -15,15 +16,15 @@ struct SettingsView:View {
             Text(m.status).font(.caption).foregroundStyle(.secondary)
         }
         Section("Leituras") {
-            Toggle("ECU e TPMS juntos",isOn:$m.prefs.tpms).onChange(of:m.prefs.tpms){_,_ in m.updateTPMS()}
-            Text("TPMS usa os oito PIDs do Android, endereço CAN 6AF, com restauração do endereço do motor entre consultas.").font(.caption)
+            Toggle("Habilitar tela de pneus TPMS",isOn:$m.prefs.tpms).onChange(of:m.prefs.tpms){_,_ in m.updateTPMS()}
+            Text("As consultas TPMS ocorrem apenas na tela de pneus. O endereço da ECU do motor é restaurado após a consulta.").font(.caption)
             Stepper("Intervalo: \(number(m.prefs.interval)) s",value:$m.prefs.interval,in:0.2...10,step:0.2)
             Toggle("Monitorar falhas",isOn:$m.prefs.dtcMonitor)
             Toggle("Som de novas falhas",isOn:$m.prefs.dtcSound);Toggle("Vibração de novas falhas",isOn:$m.prefs.dtcVibration)
             NavigationLink("Som de falhas"){SoundChoiceView(tone:$m.prefs.dtcTone)}
             Slider(value:$m.prefs.volume,in:0...1){Text("Volume dos alertas")}
             Stepper("Consulta DTC: \(Int(m.prefs.dtcInterval)) s",value:$m.prefs.dtcInterval,in:15...300,step:15)
-            Toggle("Gravar sessão CSV",isOn:$m.prefs.recording)
+            NavigationLink("Gravação CSV"){Form{RecordingCard()}.navigationTitle("Gravação CSV")};Toggle("Pressão relativa e vácuo",isOn:$m.experience.relativePressure);Text("Desconta a pressão atmosférica somente quando ela foi medida pela ECU. Sem essa leitura, mantém a pressão absoluta original.").font(.caption)
         }
         Section("Personalização") {
             NavigationLink("Painel em retrato"){PanelEditor(landscape:false)}
@@ -39,7 +40,8 @@ struct SettingsView:View {
             Picker("Pressão",selection:$m.prefs.pressure){ForEach(["ECU","bar","mbar","kPa","MPa","Pa","psi"],id:\.self){Text($0)}}
         }
         Section("Oficina e viagens") {TextField("Nome / identificação do veículo",text:$m.prefs.vehicle);Stepper("Correção de combustível: \(number(m.prefs.fuelFactor,2))",value:$m.prefs.fuelFactor,in:0.5...2,step:0.05);NavigationLink("Capturas e relatórios PDF"){WorkshopView()};NavigationLink("Viagens"){TripsView()};NavigationLink("Ajuda técnica"){HelpView()};NavigationLink("Registro de comunicação"){CommunicationView()}}
-        Section("Versão de teste") {Text("FrenchDiag iOS · migração do Android Teste 12");Text("Sem bloqueio por código e sem prazo de validade do aplicativo. A instalação com conta Apple gratuita precisa de renovação da assinatura pelo Sideloadly.").font(.caption);Text("Comunicação com veículo ainda depende de validação física no adaptador. CarPlay não está incluído: requer autorização específica da Apple.").font(.caption).foregroundStyle(.secondary)}
+        Section("Versão de teste") {Text("FrenchDiag iOS 3.2.25 · atualização da versão Android");Text("Sem bloqueio por código e sem prazo de validade do aplicativo. A instalação com conta Apple gratuita precisa de renovação da assinatura pelo Sideloadly.").font(.caption);Text("Comunicação com veículo ainda depende de validação física no adaptador. CarPlay não está incluído: requer autorização específica da Apple.").font(.caption).foregroundStyle(.secondary)}
+    Section("Desempenho visual"){Toggle(isOn:$m.experience.reducedEffects){Label("Reduzir efeitos e animações",systemImage:"speedometer")};Text("Simplifica a dock e as animações. Mantém os valores, os comandos e a gravação.").font(.caption).foregroundStyle(.secondary)}
     }.navigationTitle("Configurações").onDisappear{m.save()}}
 }
 func moduleName(_ cat:Int)->String {switch cat{case 0:return "Motor";case 8:return "Câmbio";case 4:return "Direção";case 1:return "Climatização";case 2:return "Display";case 9:return "Pneus TPMS";default:return "Central \(cat)"}}

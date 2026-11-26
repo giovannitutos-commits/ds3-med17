@@ -5,6 +5,10 @@ import CoreLocation
 import AudioToolbox
 
 @MainActor final class Dashboard: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
+    @Published var experience=Store.load("experience.json",ExperiencePreferences())
+    @Published var activePage=0;@Published var showTPMS=false;@Published var unavailable=Set<String>();@Published var advertisedPIDs=Set<String>()
+    @Published var recordStarted:Date?;@Published var recordingSeconds:Double=0;@Published var connectionStage="Desconectado"
+    private var recordTick=Date.distantPast;private var retry:Task<Void,Never>?;private var retryCount=0
     @Published var prefs=Store.load("preferences.json",Preferences())
     @Published var transmissionAutomatic=false;@Published var fullShiftVisible=false;@Published var connected=false;@Published var connecting=false;@Published var busy=false;@Published var actionRunning=false
     @Published var status="Pronto para conectar";@Published var message:String?;@Published var error:String?
@@ -32,9 +36,9 @@ import AudioToolbox
     var profiles:[Profile]{catalog?.profiles ?? [Catalog.generic]}
     var params:[Param]{profile.usable + (prefs.tpms && profile.category==0 && profile.name != "OBD-II" ? Catalog.tpms.usable:[])}
     var routines:[Routine]{catalog?.actions[profile.name] ?? []}
-    var rpm:Reading? {readings[profile.name=="OBD-II" ? "0C":"Revs"].flatMap{Date().timeIntervalSince($0.at)>=0 && Date().timeIntervalSince($0.at)<=1.5 ? $0:nil}}
-    func fresh(_ key:String)->Reading?{readings[key].flatMap{$0.fresh ? $0:nil}}
-    func save(){do{try Store.save(prefs,"preferences.json")}catch{self.error="Não foi possível salvar as configurações: "+error.localizedDescription}}
+    var rpm:Reading? {guard connected else{return nil};return readings[profile.name=="OBD-II" ? "0C":"Revs"].flatMap{Date().timeIntervalSince($0.at)>=0 && Date().timeIntervalSince($0.at)<=1.5 ? $0:nil}}
+    func fresh(_ key:String)->Reading?{guard connected || connecting else{return nil};return readings[key].flatMap{$0.fresh && !unavailable.contains(key) ? $0:nil}}
+    func save(){do{try Store.save(prefs,"preferences.json");try Store.save(experience,"experience.json")}catch{self.error="Não foi possível salvar as configurações: "+error.localizedDescription}}
     func selectProfile(_ name:String){guard !connected && !connecting else{return};prefs.profile=name;profile=profiles.first{$0.name==name} ?? Catalog.generic;readings=[:];faults=[];faultsRead=false;ensureDefaults();save()}
     func layout(_ landscape:Bool)->LayoutConfig{prefs.layouts[profile.name+(landscape ? ":landscape":":portrait")] ?? Self.defaults(params,landscape)}
     func setLayout(_ config:LayoutConfig,_ landscape:Bool){
@@ -46,7 +50,7 @@ import AudioToolbox
     }
     func meters()->[Meter]{prefs.meters[profile.name] ?? [Meter(key:profile.name=="OBD-II" ? "0C":"Revs",maximum:6000),Meter(key:profile.name=="OBD-II" ? "05":"Coolant",maximum:140),Meter(key:profile.name=="OBD-II" ? "0B":"TurboPress",maximum:profile.name=="OBD-II" ? 255:3000)]}
     func updateTPMS(){
-        if prefs.tpms && profile.category==0 && profile.name != "OBD-II" {for landscape in [false,true]{var config=layout(landscape);for p in Catalog.tpms.usable where !config.selected.contains(p.label){config.selected.append(p.label);config.tiles[p.label]=Tile(span:landscape ? 2:1,maximum:Double(p.limit))};setLayout(config,landscape)}}
+        if prefs.tpms && showTPMS && profile.category==0 && profile.name != "OBD-II" {for landscape in [false,true]{var config=layout(landscape);for p in Catalog.tpms.usable where !config.selected.contains(p.label){config.selected.append(p.label);config.tiles[p.label]=Tile(span:landscape ? 2:1,maximum:Double(p.limit))};setLayout(config,landscape)}}
         save()
     }
     func ensureDefaults(){for landscape in [false,true]{let key=profile.name+(landscape ? ":landscape":":portrait");if prefs.layouts[key]==nil{prefs.layouts[key]=Self.defaults(params,landscape)}}}
@@ -68,10 +72,11 @@ import AudioToolbox
         return result
     }
     func display(_ p:Param,_ reading:Reading?)->(String,String,Double?) {
-        guard let reading=reading,reading.fresh else{return("—",p.unit,nil)}
+        guard let reading=reading else{return("—",p.unit,nil)}
         guard let raw=reading.value else{return(reading.display,p.unit,nil)}
-        let (value,unit)=Units.convert(raw,unit:p.unit,celsius:prefs.celsius,km:prefs.km,pressure:prefs.pressure)
-        let changed=unit != p.unit
+        let source=relativeReading(p,reading)
+        let (value,unit)=Units.convert(source.value ?? raw,unit:p.unit,celsius:prefs.celsius,km:prefs.km,pressure:prefs.pressure)
+        let changed=unit != p.unit || source.value != reading.value
         return(changed ? number(value,unit=="psi" || unit=="bar" ? 2:1):reading.display,unit,value)
     }
     func enterBackground(){
@@ -83,47 +88,52 @@ import AudioToolbox
     func enterForeground(){if backgroundTask != .invalid{UIApplication.shared.endBackgroundTask(backgroundTask);backgroundTask = .invalid};autoConnect()}
     func autoConnect(){if prefs.autoConnect && !connected && !connecting{connect()}}
     func connect(){
-        guard !connected && !connecting,let catalog=catalog else{return};error=nil;message=nil;connecting=true;status="Conectando ao ELM327…";stopRequested=false;disconnectRequested=false
+        retry?.cancel();retry=nil
+        guard !connected && !connecting,let catalog=catalog else{return};error=nil;message=nil;connecting=true;status="Buscando adaptador";connectionStage="Buscando adaptador";stopRequested=false;disconnectRequested=false
         worker=Task {
             do {
                 elm.writeUUID=prefs.bleWrite;elm.notifyUUID=prefs.bleNotify
                 if prefs.transport=="Wi-Fi"{guard let port=UInt16(prefs.port),port>0,!prefs.host.isEmpty else{throw AppError("Endereço ou porta inválidos.")};try await elm.connectWiFi(host:prefs.host,port:port)}
                 else{guard let id=UUID(uuidString:prefs.bleID) else{throw AppError("Selecione um adaptador BLE.")};try await elm.connectBLE(id)}
+                connectionStage="Conectando à central";status=connectionStage
                 if prefs.profile=="OBD-II" {
                     _ = try await elm.command("ATZ",timeout:8)
-                    for cmd in ["ATE0","ATL0","ATS0","ATH0","ATSP0"]{let response=try await elm.command(cmd);try require(response.uppercased().contains("OK"),"O adaptador rejeitou \(cmd).")}
+                    for cmd in ["ATE0","ATL0","ATS0","ATH0","ATSP0","ATCAF1"]{let response=try await elm.command(cmd);try require(response.uppercased().contains("OK"),"O adaptador rejeitou \(cmd).")}
                     let raw=try await elm.command("0100",timeout:12);try require(Decoder.messages(raw).contains{$0.hasPrefix("4100")},"O adaptador não retornou dados OBD-II válidos.")
-                    guard var supported=Decoder.supported(raw,base:0) else{throw AppError("Tabela OBD-II incompleta.")}
-                    if supported.contains("20"),let next=Decoder.supported(try await elm.command("0120",timeout:6),base:0x20){supported.formUnion(next)}
-                    if supported.contains("40"),let next=Decoder.supported(try await elm.command("0140",timeout:6),base:0x40){supported.formUnion(next)}
+                    var supported=Decoder.supported(raw,base:0) ?? []
+                    if let next=Decoder.supported(try await elm.command("0120",timeout:6),base:0x20){supported.formUnion(next)}
+                    if let next=Decoder.supported(try await elm.command("0140",timeout:6),base:0x40){supported.formUnion(next)}
                     let proto=try await elm.command("ATDPN");let compact=proto.replacingOccurrences(of:">",with:"").trimmingCharacters(in:.whitespacesAndNewlines).uppercased();let value=compact.hasPrefix("A") ? String(compact.dropFirst()):compact
                     try require(value.count==1 && "123456789ABC".contains(value),"Protocolo OBD-II não identificado pelo ELM.")
-                    canGeneric="6789ABC".contains(value);profile=Catalog.generic;profile.parameters=profile.parameters.filter{supported.contains($0.label)};session=nil
+                    canGeneric="6789ABC".contains(value);profile=Catalog.generic;advertisedPIDs=supported;session=nil
                 }else {
                     let selected=profiles.first{$0.name==prefs.profile};let cat=selected?.category ?? prefs.category
                     let psa=PSASession(elm,catalog);session=psa;status="Preparando protocolo PSA…";try await psa.setup(category:cat,protocolName:prefs.protocolName)
                     let detected:Profile?
-                    if cat==9{detected=nil}else{detected=try await psa.identify()}
+                    if cat==9{detected=nil}else{detected=try await psa.identify(maximumQueries:selected == nil ? 5:1)}
                     try require(selected==nil || detected==nil || selected?.name==detected?.name,"A ECU identificada difere do perfil selecionado. Confira a configuração.")
                     guard let active=selected ?? detected else{throw AppError("ECU não identificada. Selecione o perfil correto manualmente.")};profile=active
                 }
-                ensureDefaults();readings=[:];extrema=[:];series=[:];faults=[];faultsRead=false;transmissionAutomatic=false;seenFaults=[];dtcBaseline=false;moduleReadings=[:];moduleFaults=[:];samples=0
+                ensureDefaults();unavailable=Set(profile.usable.map{$0.label});extrema=[:];series=[:];faults=[];faultsRead=false;transmissionAutomatic=false;seenFaults=[];dtcBaseline=false;moduleReadings=[:];moduleFaults=[:];samples=0
                 let commands=Array(Set(profile.usable.filter{!$0.command.hasPrefix("17") && !$0.command.hasPrefix("19")}.map{$0.command})).sorted()
-                let rpmCommand=profile.usable.first{$0.label=="Revs" || $0.label=="0C"}?.command
-                for cmd in ([rpmCommand].compactMap{$0}+commands).prefix(profile.category==9 ? 8:3){try await readGroup(cmd);if readings.values.contains(where:{$0.value != nil}){break}}
-                try require(readings.values.contains{$0.value != nil},"O adaptador respondeu, mas não retornou parâmetros válidos deste perfil.")
-                connected=true;connecting=false;status=profile.name+" · leituras ao vivo";UIApplication.shared.isIdleTimerDisabled=true
+                
+                for cmd in commands{try await readGroup(cmd)}
+                try require(profile.usable.contains{!unavailable.contains($0.label) && readings[$0.label]?.fresh==true && readings[$0.label]?.value != nil},"O adaptador respondeu, mas não retornou parâmetros válidos deste perfil.")
+                connected=true;connecting=false;retryCount=0;connectionStage="Conectado";updateConnectionSummary();UIApplication.shared.isIdleTimerDisabled=true
                 var index=0;var priorityIndex=0;var tpmsIndex=0;var tpmsAt=Date.distantPast;var misses=0;var tpmsWasEnabled=prefs.tpms;var lastSlow=Date.distantPast
                 while !Task.isCancelled && !disconnectRequested {
                     if !pending.isEmpty {let op=pending.removeFirst();do{try await execute(op)}catch{self.error=error.localizedDescription};busy=false;actionRunning=false;stopRequested=false;if disconnectRequested{break}}
-                    if let cmd=rpmCommand{try await readGroup(cmd)}
-                    if Date().timeIntervalSince(lastSlow)>=max(0.1,prefs.interval/2),!commands.isEmpty{let keys=Set(layout(false).selected+layout(true).selected+meters().map{$0.key}+prefs.graphs)
+                    if !commands.isEmpty {
+                        let keys=pollingKeys()
                         let priority=commands.filter{cmd in profile.usable.contains{$0.command==cmd && keys.contains($0.label)}}
+                        // Four foreground groups followed by one background group; RPM shares the queue.
                         let cmd:String
-                        if index%4 != 3 && !priority.isEmpty {cmd=priority[priorityIndex%priority.count];priorityIndex+=1}else{cmd=commands[(index/4)%commands.count]}
-                        index+=1;if cmd != rpmCommand{try await readGroup(cmd)};lastSlow=Date()}
+                        if index%5 != 4 && !priority.isEmpty{cmd=priority[priorityIndex%priority.count];priorityIndex+=1}
+                        else{cmd=commands[(index/5)%commands.count]}
+                        index+=1;try await readGroup(cmd);lastSlow=Date();updateConnectionSummary()
+                    }
                     if prefs.tpms != tpmsWasEnabled{misses=0;tpmsWasEnabled=prefs.tpms;tpmsNotice=""}
-                    if prefs.tpms && profile.category==0 && session != nil && prefs.protocolName=="CAN" && misses<8 && Date().timeIntervalSince(tpmsAt)>0.75 {
+                    if prefs.tpms && showTPMS && profile.category==0 && session != nil && prefs.protocolName=="CAN" && misses<8 && Date().timeIntervalSince(tpmsAt)>0.75 {
                         let p=Catalog.tpms.usable[tpmsIndex%8];tpmsIndex+=1
                         do{let r=try await session!.tpms(p);publish(p,r);misses=r==nil ? misses+1:0;tpmsNotice=misses>=8 ? "TPMS sem resposta. ECU continua ativa. Desative e reative TPMS para tentar novamente.":r==nil ? "Sem resposta para "+p.title:""}catch{tpmsNotice="TPMS pausado: "+error.localizedDescription;misses=8};tpmsAt=Date()
                     }
@@ -131,15 +141,15 @@ import AudioToolbox
                     if !moduleReadings.isEmpty && session != nil && profile.category==0 && Date().timeIntervalSince(lastModule)>5 {
                         for name in moduleReadings.keys.sorted(){if let p=profiles.first(where:{$0.name==name}){try await readModule(p)}};lastModule=Date()
                     }
-                    recordIfNeeded();sampleTrip();evaluateAlarms();try await Task.sleep(nanoseconds:100_000_000)
+                    recordIfNeeded();sampleTrip();evaluateAlarms();try await Task.sleep(nanoseconds:experience.reducedEffects ? 70_000_000:30_000_000)
                 }
-            }catch{if !Task.isCancelled{self.error=error.localizedDescription}}
+            }catch{if !Task.isCancelled{self.error=connectionStage+": "+error.localizedDescription}}
             finishConnection()
         }
     }
     func readGroup(_ cmd:String) async throws {
         let list=profile.usable.filter{$0.command==cmd};let raw:String
-        if let session=session{raw=try await session.request(cmd)}else{raw=try await elm.command(cmd)}
+        if let session=session{raw=try await session.request(cmd)}else{raw=try await elm.command(cmd,timeout:3,recoverTimeout:true)}
         for p in list {
             let result:Reading?
             if profile.name=="OBD-II" {result=Decoder.pid(raw,p.label).map{Reading(value:$0,display:number($0,p.label=="42" ? 2:1))}}
@@ -155,7 +165,7 @@ import AudioToolbox
         }
     }
     func publish(_ p:Param,_ reading:Reading?){
-        let r=reading ?? Reading(value:nil,display:"—");readings[p.label]=r
+        guard let r=reading else{unavailable.insert(p.label);return};unavailable.remove(p.label);readings[p.label]=r
         let positions=Set(p.enums.values)
         if !transmissionAutomatic && positions.isSuperset(of:["P","R","N","D"]),let value=r.value,let position=p.enums[String(Int(value))],(p.label=="Gear" ? ["P","D"]:["P","R","N","D","M"]).contains(position) {
             transmissionAutomatic=true
@@ -254,12 +264,13 @@ import AudioToolbox
         captures.insert(capture,at:0);captures=Array(captures.prefix(100));try Store.save(captures,"captures.json");message="Captura de oficina salva."
     }
     func recordIfNeeded(){
-        guard prefs.recording,Date().timeIntervalSince(lastRecord)>=max(0.2,prefs.interval) else{if !prefs.recording{recordingSession=nil};return}
+        guard prefs.recording,Date().timeIntervalSince(lastRecord)>=max(0.2,prefs.interval) else{if !prefs.recording{recordingSession=nil;recordStarted=nil;recordTick = .distantPast};return}
         do {
-            if recordingSession==nil {let id=UUID().uuidString;let s=SessionInfo(id:id,profile:profile.name,filename:"session-\(id).csv");try Store.csv(["timestamp","mode","profile","parameter","value","unit","display","acquired_at","sample_time","age_ms","quality"]).write(to:Store.url(s.filename),atomically:true,encoding:.utf8);recordingSession=s;sessions.insert(s,at:0)}
+            if recordingSession==nil {recordStarted=Date();recordingSeconds=0;recordTick=Date();let id=UUID().uuidString;let s=SessionInfo(id:id,profile:profile.name,filename:"session-\(id).csv");try Store.csv(["timestamp","mode","profile","parameter","value","unit","display","acquired_at","sample_time","age_ms","quality"]).write(to:Store.url(s.filename),atomically:true,encoding:.utf8);recordingSession=s;sessions.insert(s,at:0)}
             guard var current=recordingSession else{return};let at=ISO8601DateFormatter().string(from:Date())
             var text=""
-            for p in params {guard let r=fresh(p.label) else{continue};text+=Store.csv([String(Int64(Date().timeIntervalSince1970*1000)),"real",profile.name,p.label,r.value.map{String($0)} ?? "",p.unit,r.display,String(Int64(r.at.timeIntervalSince1970*1000)),"",String(Int(max(0,Date().timeIntervalSince(r.at)*1000))),r.quality])}
+            if recordTick != .distantPast{recordingSeconds+=max(0,Date().timeIntervalSince(recordTick))};recordTick=Date()
+            for p in params where experience.recordAll || pollingKeys().contains(p.label) {guard let r=readings[p.label] else{continue};text+=Store.csv([String(Int64(Date().timeIntervalSince1970*1000)),"real",profile.name,p.label,r.value.map{String($0)} ?? "",p.unit,r.display,String(Int64(r.at.timeIntervalSince1970*1000)),"",String(Int(max(0,Date().timeIntervalSince(r.at)*1000))),(r.fresh && !unavailable.contains(p.label) ? r.quality:"stale")])}
             for (module,values) in moduleReadings {for (key,r) in values where r.fresh {text+=Store.csv([at,"real",module,key,r.value.map{String($0)} ?? "","",r.display,r.at.ISO8601Format(),"","",r.quality])}}
             if !text.isEmpty{let file=try FileHandle(forWritingTo:Store.url(current.filename));defer{try? file.close()};try file.seekToEnd();try file.write(contentsOf:Data(text.utf8));current.rows+=text.components(separatedBy:"\n").count-1;recordingSession=current;if let i=sessions.firstIndex(where:{$0.id==current.id}){sessions[i]=current};try Store.save(sessions,"sessions.json");samples+=1}
             lastRecord=Date()
@@ -293,6 +304,12 @@ import AudioToolbox
     func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]){guard var t=currentTrip,let l=locations.last,l.horizontalAccuracy>=0,l.horizontalAccuracy<=50,Date().timeIntervalSince(t.route.last?.at ?? .distantPast)>=5 else{return};t.route.append(RoutePoint(lat:l.coordinate.latitude,lon:l.coordinate.longitude,at:Date()));t.route=Array(t.route.suffix(20000));currentTrip=t}
     func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){self.error="GPS: "+error.localizedDescription}
     func stopAction(){stopRequested=true}
-    func disconnect(){if actionRunning{stopRequested=true;disconnectRequested=true;status="Encerrando rotina antes de desconectar…"}else{worker?.cancel();elm.close()}}
-    func finishConnection(){if backgroundTask != .invalid{UIApplication.shared.endBackgroundTask(backgroundTask);backgroundTask = .invalid};finishTrip();elm.close();connected=false;connecting=false;busy=false;actionRunning=false;session=nil;pending=[];recordingSession=nil;status="Pronto para conectar";readings=[:];UIApplication.shared.isIdleTimerDisabled=false;for id in activeAlarm.values{if let i=events.firstIndex(where:{$0.id==id}){events[i].end=Date();events[i].reason="Desconectado"}};activeAlarm=[:];try? Store.save(events,"alarms.json")}
+    func disconnect(){retry?.cancel();retry=nil;disconnectRequested=true;if actionRunning{stopRequested=true;disconnectRequested=true;status="Encerrando rotina antes de desconectar…"}else{worker?.cancel();elm.close()}}
+    func finishConnection(){if backgroundTask != .invalid{UIApplication.shared.endBackgroundTask(backgroundTask);backgroundTask = .invalid};finishTrip();elm.close();connected=false;connecting=false;busy=false;actionRunning=false;session=nil;pending=[];recordingSession=nil;recordStarted=nil;recordTick = .distantPast;status=readings.isEmpty ? "Pronto para conectar":"Desconectado · últimas leituras";connectionStage="Desconectado";UIApplication.shared.isIdleTimerDisabled=false;for id in activeAlarm.values{if let i=events.firstIndex(where:{$0.id==id}){events[i].end=Date();events[i].reason="Desconectado"}};activeAlarm=[:];try? Store.save(events,"alarms.json")
+        if !disconnectRequested && prefs.autoConnect && UIApplication.shared.applicationState == .active {
+            retryCount+=1;let delay=min(30,pow(2,Double(min(retryCount,5))));status="Reconectando em \(Int(delay)) s"
+            if experience.lossSound{AudioServicesPlaySystemSound(1005)}
+            retry=Task{try? await Task.sleep(nanoseconds:UInt64(delay*1_000_000_000));if !Task.isCancelled{self.connect()}}
+        }
+    }
 }

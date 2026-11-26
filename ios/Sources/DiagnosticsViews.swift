@@ -24,7 +24,7 @@ struct FaultsView:View {
 }
 struct ParameterDetail:View {
     @EnvironmentObject var m:Dashboard;let p:Param
-    var body:some View {List{Section{Text(p.description);LabeledContent("Comando",value:p.command);LabeledContent("Unidade da ECU",value:p.unit);LabeledContent("Valor",value:m.display(p,m.readings[p.label]).0);if let reading=m.readings[p.label]{LabeledContent("Aquisição",value:reading.at.formatted());LabeledContent("Qualidade",value:reading.fresh ? reading.value==nil ? "Texto":"Válida":"Vencida")}};Section{LiveGraph(key:p.label).frame(height:220);NavigationLink("Visual e alarme"){TileEditor(key:p.label,landscape:false)}}}.navigationTitle(p.title)}
+    var body:some View {List{Section{Text(SensorExplanation.text(p));LabeledContent("Identificador original",value:p.label);LabeledContent("Comando",value:p.command);LabeledContent("Unidade da ECU",value:p.unit);LabeledContent("Valor",value:m.display(p,m.readings[p.label]).0);if let reading=m.readings[p.label]{LabeledContent("Aquisição",value:reading.at.formatted());LabeledContent("Qualidade",value:!m.connected ? "Última leitura · desconectado":m.unavailable.contains(p.label) || !reading.fresh ? "Sem atualização recente":reading.value==nil ? "Texto":"Válida")}};Section{LiveGraph(key:p.label).frame(height:220);NavigationLink("Visual e alarme"){TileEditor(key:p.label,landscape:false)}}}.navigationTitle(p.title)}
 }
 struct LiveGraph:View {
     @EnvironmentObject var m:Dashboard;let key:String
