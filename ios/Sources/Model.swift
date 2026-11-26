@@ -50,7 +50,7 @@ import AudioToolbox
     }
     func meters()->[Meter]{prefs.meters[profile.name] ?? [Meter(key:profile.name=="OBD-II" ? "0C":"Revs",maximum:6000),Meter(key:profile.name=="OBD-II" ? "05":"Coolant",maximum:140),Meter(key:profile.name=="OBD-II" ? "0B":"TurboPress",maximum:profile.name=="OBD-II" ? 255:3000)]}
     func updateTPMS(){
-        if prefs.tpms && showTPMS && profile.category==0 && profile.name != "OBD-II" {for landscape in [false,true]{var config=layout(landscape);for p in Catalog.tpms.usable where !config.selected.contains(p.label){config.selected.append(p.label);config.tiles[p.label]=Tile(span:landscape ? 2:1,maximum:Double(p.limit))};setLayout(config,landscape)}}
+        if prefs.tpms && profile.category==0 && profile.name != "OBD-II" {for landscape in [false,true]{var config=layout(landscape);for p in Catalog.tpms.usable where !config.selected.contains(p.label){config.selected.append(p.label);config.tiles[p.label]=Tile(span:landscape ? 2:1,maximum:Double(p.limit))};setLayout(config,landscape)}}
         save()
     }
     func ensureDefaults(){for landscape in [false,true]{let key=profile.name+(landscape ? ":landscape":":portrait");if prefs.layouts[key]==nil{prefs.layouts[key]=Self.defaults(params,landscape)}}}
@@ -99,28 +99,28 @@ import AudioToolbox
                 if prefs.profile=="OBD-II" {
                     _ = try await elm.command("ATZ",timeout:8)
                     for cmd in ["ATE0","ATL0","ATS0","ATH0","ATSP0","ATCAF1"]{let response=try await elm.command(cmd);try require(response.uppercased().contains("OK"),"O adaptador rejeitou \(cmd).")}
-                    let raw=try await elm.command("0100",timeout:12);try require(Decoder.messages(raw).contains{$0.hasPrefix("4100")},"O adaptador não retornou dados OBD-II válidos.")
+                    let raw=try await elm.command("0100",timeout:12,recoverTimeout:true)
                     var supported=Decoder.supported(raw,base:0) ?? []
-                    if let next=Decoder.supported(try await elm.command("0120",timeout:6),base:0x20){supported.formUnion(next)}
-                    if let next=Decoder.supported(try await elm.command("0140",timeout:6),base:0x40){supported.formUnion(next)}
+                    if let next=Decoder.supported(try await elm.command("0120",timeout:3,recoverTimeout:true),base:0x20){supported.formUnion(next)}
+                    if let next=Decoder.supported(try await elm.command("0140",timeout:3,recoverTimeout:true),base:0x40){supported.formUnion(next)}
                     let proto=try await elm.command("ATDPN");let compact=proto.replacingOccurrences(of:">",with:"").trimmingCharacters(in:.whitespacesAndNewlines).uppercased();let value=compact.hasPrefix("A") ? String(compact.dropFirst()):compact
                     try require(value.count==1 && "123456789ABC".contains(value),"Protocolo OBD-II não identificado pelo ELM.")
-                    canGeneric="6789ABC".contains(value);profile=Catalog.generic;advertisedPIDs=supported;session=nil
+                    canGeneric="6789ABC".contains(value);if profile.name != "OBD-II"{readings=[:]};profile=Catalog.generic;advertisedPIDs=supported;session=nil
                 }else {
                     let selected=profiles.first{$0.name==prefs.profile};let cat=selected?.category ?? prefs.category
                     let psa=PSASession(elm,catalog);session=psa;status="Preparando protocolo PSA…";try await psa.setup(category:cat,protocolName:prefs.protocolName)
                     let detected:Profile?
                     if cat==9{detected=nil}else{detected=try await psa.identify(maximumQueries:selected == nil ? 5:1)}
                     try require(selected==nil || detected==nil || selected?.name==detected?.name,"A ECU identificada difere do perfil selecionado. Confira a configuração.")
-                    guard let active=selected ?? detected else{throw AppError("ECU não identificada. Selecione o perfil correto manualmente.")};profile=active
+                    guard let active=selected ?? detected else{throw AppError("ECU não identificada. Selecione o perfil correto manualmente.")};if profile.name != active.name{readings=[:]};profile=active
                 }
                 ensureDefaults();unavailable=Set(profile.usable.map{$0.label});extrema=[:];series=[:];faults=[];faultsRead=false;transmissionAutomatic=false;seenFaults=[];dtcBaseline=false;moduleReadings=[:];moduleFaults=[:];samples=0
                 let commands=Array(Set(profile.usable.filter{!$0.command.hasPrefix("17") && !$0.command.hasPrefix("19")}.map{$0.command})).sorted()
-                
-                for cmd in commands{try await readGroup(cmd)}
+
+                for cmd in commands{try await readGroup(cmd);if profile.name != "OBD-II" && profile.usable.contains(where:{!unavailable.contains($0.label) && readings[$0.label]?.fresh==true && readings[$0.label]?.value != nil}){break}}
                 try require(profile.usable.contains{!unavailable.contains($0.label) && readings[$0.label]?.fresh==true && readings[$0.label]?.value != nil},"O adaptador respondeu, mas não retornou parâmetros válidos deste perfil.")
                 connected=true;connecting=false;retryCount=0;connectionStage="Conectado";updateConnectionSummary();UIApplication.shared.isIdleTimerDisabled=true
-                var index=0;var priorityIndex=0;var tpmsIndex=0;var tpmsAt=Date.distantPast;var misses=0;var tpmsWasEnabled=prefs.tpms;var lastSlow=Date.distantPast
+                var index=0;var priorityIndex=0;var tpmsIndex=0;var tpmsAt=Date.distantPast;var misses=0;var tpmsWasEnabled=prefs.tpms
                 while !Task.isCancelled && !disconnectRequested {
                     if !pending.isEmpty {let op=pending.removeFirst();do{try await execute(op)}catch{self.error=error.localizedDescription};busy=false;actionRunning=false;stopRequested=false;if disconnectRequested{break}}
                     if !commands.isEmpty {
@@ -130,7 +130,7 @@ import AudioToolbox
                         let cmd:String
                         if index%5 != 4 && !priority.isEmpty{cmd=priority[priorityIndex%priority.count];priorityIndex+=1}
                         else{cmd=commands[(index/5)%commands.count]}
-                        index+=1;try await readGroup(cmd);lastSlow=Date();updateConnectionSummary()
+                        index+=1;try await readGroup(cmd);updateConnectionSummary()
                     }
                     if prefs.tpms != tpmsWasEnabled{misses=0;tpmsWasEnabled=prefs.tpms;tpmsNotice=""}
                     if prefs.tpms && showTPMS && profile.category==0 && session != nil && prefs.protocolName=="CAN" && misses<8 && Date().timeIntervalSince(tpmsAt)>0.75 {

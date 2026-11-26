@@ -122,7 +122,7 @@ enum Decoder {
                 continue
             }
             if compact.count==3,compact.hex{finish();advertised=Int(compact,radix:16)}
-            else{finish();if compact.count>=2,compact.count%2==0,compact.hex{result.append(compact)}}
+            else{finish();if compact.count>=2,compact.count%2==0,compact.hex{if let n=Int(compact.prefix(2),radix:16),n>0,n<=7,compact.count>=(n+1)*2,compact.dropFirst(2).hasPrefix("4"){result.append(compact.slice(2,(n+1)*2))}else{result.append(compact)}}}
         }
         finish();return result
     }

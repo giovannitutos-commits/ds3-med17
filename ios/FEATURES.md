@@ -1,38 +1,40 @@
-# Estado da migração Android Teste 12 → iOS
+# FrenchDiag iOS 3.2.25
 
-Esta é a primeira implementação nativa em Swift/SwiftUI. Uma compilação aprovada comprova que o código compila e passa pelos testes listados, **não comprova equivalência funcional total ao Android nem validação em veículo**.
+Atualização nativa a partir do catálogo e da versão Android 3.2.25 (código 115).
 
-## Implementado no código
+## Correções de comunicação
 
-- Catálogo: 80 perfis PSA, 2.819 descritores originais, 356 rotinas, tabelas DTC, identificação e ajuda técnica. Manifesto com SHA-256 do projeto de origem e dos recursos.
-- ELM327 Wi-Fi TCP e Bluetooth LE UART, com UUIDs configuráveis. Transações em uma fila única, framing por prompt, limite de resposta e desligamento quando a sincronização é perdida.
-- Protocolos CAN/KWP, endereços de categoria, keep-alive, identificação sem seleção aproximada, interpretação de telemetria 61FF restrita aos comandos permitidos, transforms numéricos e campos indisponíveis.
-- OBD-II genérico: tabela de PIDs suportados, parâmetros, DTCs CAN/KWP, apagamento confirmado e freeze frame quadro zero. O monitor estabelece uma linha de base e não soa falhas arquivadas como se fossem novas.
-- ECU motor e os oito PIDs TPMS fornecidos, intercalados, com restauração do endereço do motor. Fórmula original de pressão `(A*255+B)/69` preservada.
-- Leitura opcional de centrais secundárias de câmbio, direção, aditivo e motor secundário, com restauração da sessão do motor.
-- Painel configurável por orientação: seleção, ordem, colunas, cartões/barras/texto, largura, fonte, unidades, extremos, cores, escala e reset preservando alarmes. Ordem padrão transcrita do Android Teste 12.
-- Três medidores com parâmetros, escalas e faixas de cor próprias, alinhados lado a lado em paisagem.
-- Shiftlight com rotação real recente, alvo e antecipação, som, vibração e tela cheia.
-- Alarmes por parâmetro, histerese, som/vibração, histórico e exportação CSV. Sons originais suave/duplo/triplo/SERVICE C4/DS3, importação de áudio personalizado e volume ajustável.
-- Registros CSV, importação com preservação do original, estatísticas, comparação de sessões e gráficos ao vivo.
-- Capturas de oficina, comparação antes/depois, exportação PDF e freeze frame sem confundir consulta com instante da falha.
-- Viagens: integração de velocidade e combustível, cobertura explícita, fator de correção, mapa GPS e exportação GPX.
-- Rotinas do catálogo com confirmação, verificação de motor/veículo parados, validação de respostas de início/parada, contador AL4/AM6, reset e releitura de aprendizado.
-- Conexão automática opcional, temas, cor de destaque, conversão de temperatura/distância/pressão, registro de comunicação e saúde da conexão.
-- Liquid Glass nativo no iOS 26; fallback do sistema no iOS 17–18. Ícone minimalista gerado como recurso nativo.
-- Sem licença de teste, bloqueio por código ou prazo interno de validade.
+- Descoberta OBD-II une as listas de todas as centrais que responderem.
+- Respostas com cabeçalhos CAN de 11/29 bits, DLC opcional, ISO-TP e numeração ELM.
+- Todos os sensores do catálogo OBD-II permanecem acessíveis; o app não inventa dados de sensores não suportados. A lista anunciada não elimina sensores que respondam à consulta direta.
+- Perfil manual tenta uma identificação opcional. Ausência de identificação não encerra automaticamente a sessão nem substitui a ECU escolhida. Identificação positiva incompatível continua bloqueando operações.
+- Timeout opcional interrompe a consulta e aguarda novo prompt antes da próxima. Se o prompt não puder ser recuperado, a conexão é encerrada com erro explícito.
+- Fila serial justa para os parâmetros visíveis, com prioridade para alarmes, gráficos e gravação completa; TPMS consulta somente em sua tela.
+- BLE escolhe um par UART após descobrir todos os serviços; fragmentação por MTU e controle de fluxo.
+- Últimas leituras e seus horários são mantidos na desconexão, sem gerar novos valores ou alarmes a partir delas. Reconexão automática opcional com espera progressiva.
 
-## Diferenças e limitações conhecidas
+## Interface e recursos
 
-- Android Auto não é portável para iPhone. CarPlay exige autorização/entitlement da Apple e não está incluído.
-- Bluetooth clássico SPP de adaptadores comuns não está disponível por CoreBluetooth; use Wi-Fi ou BLE compatível. O transporte BLE genérico exige validação do protocolo UART do adaptador.
-- O iOS controla a execução em segundo plano e não oferece o mesmo serviço permanente do Android. A versão de teste encerra a conexão quando esgota o tempo de execução permitido e interrompe rotinas ao ir para segundo plano.
-- Ícones alternativos, painel de temas completo do Android, todos os filtros avançados dos registros e igualdade de textos/atalhos não estão integralmente reproduzidos nesta primeira versão.
-- O funcionamento simultâneo dos módulos, recuperação de timeout TPMS, atuadores e reset em hardware depende de validação física. Não descreva esta versão como equivalente validada à versão Android.
-- Instalação gratuita usa assinatura pessoal pelo Sideloadly; capacidades dependentes de entitlements pagos não são habilitadas.
+- Ordem: Painel, Cluster, Diagnóstico, Oficina e Registros; Configurações separada.
+- Dock Expressive padrão, Clássica e ColorOS; atalhos ordenáveis/removíveis, sem substitutos; prévia nas configurações. Material nativo do iOS, Liquid Glass no iOS 26+.
+- Introdução animada e guia por ordem da dock. Redução de movimento e opção de desempenho visual.
+- Painel com valores em destaque, nomes amigáveis, identificação original e explicações nos detalhes.
+- Cluster com manômetros, valores digitais, mínimo/máximo soltos, grade, arraste, tamanho, desfazer e restauração parcial. Posições independentes em retrato e paisagem.
+- Correção de avanço unificada e pressão relativa somente com atmosfera medida; dados originais da ECU preservados no CSV.
+- Gráficos solicitado × medido quando os dois sensores existem.
+- Cartão de gravação neutro, duração, amostras, intervalo, escopo e marcação de eventos no CSV.
+- Busca de sessões, notas, importação/exportação CSV, comparação de sessões, relatórios antes/depois, procedimentos existentes do perfil, viagens e mapa.
+- Fotografia de fundo com escurecimento ajustável, ícones SF Symbols nativos e cor de destaque.
+- Catálogo atual do Android sincronizado: 80 perfis PSA, TPMS e OBD-II, 356 rotinas e descrições de falhas/ajuda.
 
-## Verificação automatizada
+## Limites desta entrega
 
-O workflow executa XCTest com respostas MED17 gravadas, exceção 61FF, índices dos blocos de turbo, quadros truncados, signed transforms, PIDs OBD-II, fórmula TPMS, respostas DTC, total e integridade do catálogo, padrão de painel, parser/estatísticas CSV e bloco de data. XCUITest percorre as cinco abas e abre as configurações, anexando capturas de tela. Depois compila para iPhone ARM64 e verifica a estrutura do IPA.
+Esta é uma adaptação nativa, não uma declaração de paridade integral com todo o código Android. Ainda não portados: widgets Android (exigem implementação WidgetKit e provisionamento próprios no iOS), Android Auto/CarPlay, estilos avançados de manômetro RS/imagens/força G, gatilhos de gravação com buffer e importação de layouts Android. As bibliotecas Android Vitro/Haze não executam no iPhone; a dock usa o material nativo.
 
-Um resultado de teste deve ser consultado na execução do workflow; este documento não afirma que os testes já passaram.
+Bluetooth SPP clássico não é BLE e não passa a funcionar por atualização do aplicativo. Wi-Fi e BLE dependem do adaptador e das permissões do iOS. O sistema pode suspender comunicação Wi-Fi em segundo plano. Não há promessa de comunicação permanente com a tela bloqueada.
+
+## Validação
+
+A compilação executa os testes XCTest de decodificação, catálogo, roteamento, CSV, identificação manual e recuperação opcional, além da navegação em simulador. Aprovação em simulador não substitui teste físico com o veículo e o scanner do usuário.
+
+O IPA é unsigned, arm64, para assinatura pessoal antes de instalar. Não é uma publicação na App Store ou TestFlight.

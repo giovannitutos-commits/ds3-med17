@@ -17,6 +17,7 @@ extension ELMCommands {
     private var peripheral:CBPeripheral?; private var tx:CBCharacteristic?; private var rx:CBCharacteristic?
     private var connected:CheckedContinuation<Void,Error>?; private var pending:CheckedContinuation<String,Error>?
     private var recovering=false
+    private var discoveryRemaining=0
     private var outgoing:[Data]=[];private var writing=false
     private var response=""; private var deadline:Task<Void,Never>?; private var connectionDeadline:Task<Void,Never>?
     private var generation=0
@@ -59,14 +60,21 @@ extension ELMCommands {
     func centralManager(_ central:CBCentralManager,didConnect p:CBPeripheral){guard p === peripheral else{return};p.discoverServices(nil)}
     func centralManager(_ central:CBCentralManager,didFailToConnect p:CBPeripheral,error:Error?){if p === peripheral{fail(error ?? AppError("Falha no BLE."))}}
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral p:CBPeripheral,error:Error?){if p === peripheral{fail(error ?? AppError("BLE desconectado."));tx=nil;rx=nil}}
-    func peripheral(_ p:CBPeripheral,didDiscoverServices error:Error?){if let e=error{fail(e);return};for s in p.services ?? []{p.discoverCharacteristics(nil,for:s)}}
+    func peripheral(_ p:CBPeripheral,didDiscoverServices error:Error?){guard p === peripheral else{return};if let e=error{fail(e);return};let services=p.services ?? [];discoveryRemaining=services.count;if services.isEmpty{fail(AppError("O adaptador não anunciou serviços BLE."))};for s in services{p.discoverCharacteristics(nil,for:s)}}
     func peripheral(_ p:CBPeripheral,didDiscoverCharacteristicsFor service:CBService,error:Error?){
-        if let e=error{fail(e);return}
-        // Match UART pairs within one service. User-entered UUIDs override detection.
-        let chars=service.characteristics ?? []
-        let write=chars.first { c in (writeUUID.isEmpty || c.uuid.uuidString.caseInsensitiveCompare(writeUUID) == .orderedSame) && (c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse)) }
-        let notify=chars.first { c in (notifyUUID.isEmpty || c.uuid.uuidString.caseInsensitiveCompare(notifyUUID) == .orderedSame) && (c.properties.contains(.notify) || c.properties.contains(.indicate)) }
-        if tx == nil,let write=write,let notify=notify {tx=write;rx=notify;p.setNotifyValue(true,for:notify)}
+        guard p === peripheral else{return};if let e=error{fail(e);return};discoveryRemaining-=1;guard discoveryRemaining==0 else{return}
+        // Wait for all services. Choosing the first callback can select a control service instead of UART.
+        let known=["6E400001-B5A3-F393-E0A9-E50E24DCCA9E","FFE0","FFF0","18F0"]
+        let services=(p.services ?? []).sorted{(known.firstIndex(of:$0.uuid.uuidString) ?? 99)<(known.firstIndex(of:$1.uuid.uuidString) ?? 99)}
+        var pairs:[(CBCharacteristic,CBCharacteristic,Bool)]=[]
+        for service in services {
+            let chars=service.characteristics ?? []
+            let write=chars.first{c in (writeUUID.isEmpty || c.uuid.uuidString.caseInsensitiveCompare(writeUUID) == .orderedSame) && (c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse))}
+            let notify=chars.first{c in (notifyUUID.isEmpty || c.uuid.uuidString.caseInsensitiveCompare(notifyUUID) == .orderedSame) && (c.properties.contains(.notify) || c.properties.contains(.indicate))}
+            if let write=write,let notify=notify{pairs.append((write,notify,known.contains(service.uuid.uuidString)))}
+        }
+        guard let pair=pairs.first, pair.2 || pairs.count==1 || !writeUUID.isEmpty || !notifyUUID.isEmpty else{fail(AppError("Mais de um serviço BLE possível. Configure os UUIDs UART informados pelo fabricante."));return}
+        tx=pair.0;rx=pair.1;p.setNotifyValue(true,for:pair.1)
     }
     func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor characteristic:CBCharacteristic,error:Error?){if let e=error{fail(e)}else if characteristic === rx && characteristic.isNotifying{finishConnection()}}
     func peripheral(_ p:CBPeripheral,didUpdateValueFor characteristic:CBCharacteristic,error:Error?){if let e=error{fail(e)}else if characteristic === rx,let data=characteristic.value{ingest(data)}}
@@ -129,7 +137,7 @@ extension ELMCommands {
         }
         if protocolName.hasPrefix("CAN") {
             guard let address=Self.addresses[category] else{throw AppError("Categoria não suportada.")}
-            _ = try await elm.command(protocolName=="CAN variável" ? "ATV1":"ATV0");_ = try await elm.command("ATAL")
+            _ = try await elm.command(protocolName=="CAN variável" ? "ATV1":"ATV0",timeout:3,recoverTimeout:true);_ = try await elm.command("ATAL",timeout:3,recoverTimeout:true)
             for c in [protocolName=="CAN 250 kbps" ? "ATSP8":"ATSP6","ATCAF1","ATSH"+address.0,"ATCRA"+address.1,"ATFCSH"+address.0,"ATFCSD300000","ATFCSM1"]{try await ok(c)}
         }else {
             try await ok(protocolName=="KWP rápido" ? "ATSP5":"ATSP4");try await ok("ATSH8110F1");try await ok("ATSW00");if protocolName=="KWP rápido"{_ = try await elm.command("ATFI",timeout:8)}

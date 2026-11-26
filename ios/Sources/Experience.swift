@@ -49,7 +49,7 @@ extension Dashboard {
         return Reading(value:value,display:value.map{number($0,0)} ?? "—",at:values.map{$0.at}.min() ?? Date())
     }
     func clusterItems(_ wide:Bool)->[CanvasItem] {
-        experience.canvas[profile.name+(wide ? ":landscape":":portrait")] ?? meters().enumerated().map{i,meter in CanvasItem(key:meter.key,x:wide ? (Double(i)+0.5)/3: i==0 ? 0.5:i==1 ? 0.25:0.75,y:wide ? 0.42:i==0 ? 0.26:0.72,size:wide ? 0.30:i==0 ? 0.70:0.45)}
+        experience.canvas[profile.name+(wide ? ":landscape":":portrait")] ?? meters().enumerated().map{i,meter in CanvasItem(id:"default-\(wide)-\(i)",key:meter.key,x:wide ? (Double(i)+0.5)/3: i==0 ? 0.5:i==1 ? 0.25:0.75,y:wide ? 0.42:i==0 ? 0.26:0.72,size:wide ? 0.30:i==0 ? 0.70:0.45)}
     }
     func setCluster(_ items:[CanvasItem],_ wide:Bool){experience.canvas[profile.name+(wide ? ":landscape":":portrait")]=items;save()}
 }
@@ -66,7 +66,7 @@ struct AdaptiveDock:View {
     }
     func group(_ ids:[Int])->some View {
         HStack(spacing:2){ForEach(ids,id:\.self){id in let item=DockDestination.all[id]
-            Button{if preview{selection=id}else{m.activePage=id;selection=id}}label:{VStack(spacing:3){Image(systemName:item.icon).font(.system(size:19,weight:.semibold)).frame(width:40,height:32).background(selection==id ? Color(hex:m.prefs.accent):.clear,in:Circle());if m.experience.showLabels{Text(item.title).font(.system(size:10,weight:selection==id ? .bold:.regular)).lineLimit(1).minimumScaleFactor(0.65)}}.foregroundStyle(selection==id ? Color.primary:Color.secondary).frame(width:m.experience.showLabels ? 51:43,height:54)}.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("dock-\(id)")
+            Button{if preview{selection=id}else{m.activePage=id;selection=id}}label:{VStack(spacing:3){Image(systemName:item.icon).foregroundStyle(selection==id ? Color(hex:m.prefs.accent).readableForeground:Color.primary).font(.system(size:19,weight:.semibold)).frame(width:40,height:32).background(selection==id ? Color(hex:m.prefs.accent):.clear,in:Circle());if m.experience.showLabels{Text(item.title).font(.system(size:10,weight:selection==id ? .bold:.regular)).lineLimit(1).minimumScaleFactor(0.65)}}.foregroundStyle(selection==id ? Color.primary:Color.secondary).frame(width:m.experience.showLabels ? 51:43,height:54)}.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("dock-\(id)")
         }}.padding(5).modifier(DockSurface())
     }
 }
@@ -112,7 +112,7 @@ struct RecordingCard:View {
     var body:some View{VStack(alignment:.leading,spacing:14){
         Label(m.prefs.recording ? m.connected ? "Gravação CSV em andamento":"Gravação aguardando conexão":"Gravação CSV pausada",systemImage:m.prefs.recording && m.connected ? "record.circle.fill":"pause.circle").font(.headline)
         HStack{Label("\(m.samples) amostras",systemImage:"chart.xyaxis.line");Spacer();Text(Duration.seconds(m.recordingSeconds).formatted(.time(pattern:.hourMinuteSecond))).monospacedDigit()}.font(.subheadline)
-        HStack{Button{m.prefs.recording.toggle();m.save()}label:{Label(m.prefs.recording ? "Pausar":"Gravar",systemImage:m.prefs.recording ? "pause.fill":"record.circle")}.buttonStyle(.borderedProminent);Button("Marcar evento"){m.experience.notes["event-"+Date().ISO8601Format()]="Evento de gravação";m.save();m.message="Evento marcado em "+Date().formatted()}.buttonStyle(.bordered).disabled(!m.prefs.recording || !m.connected)}
+        HStack{Button{m.prefs.recording.toggle();m.save()}label:{Label(m.prefs.recording ? "Pausar":"Gravar",systemImage:m.prefs.recording ? "pause.fill":"record.circle")}.buttonStyle(.borderedProminent);Button("Marcar evento"){m.markRecordingEvent()}.buttonStyle(.bordered).disabled(!m.prefs.recording || !m.connected)}
         Toggle("Gravar todos os parâmetros",isOn:$m.experience.recordAll)
         Text("Inclui os parâmetros da central ativa, mesmo fora da tela. Consultas extras podem reduzir a frequência. O CSV preserva o horário, a idade e a qualidade de cada leitura.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         Picker("Intervalo de gravação",selection:$m.prefs.interval){Text("0,5 s").tag(0.5);Text("1 s").tag(1.0);Text("2 s").tag(2.0)}.pickerStyle(.segmented)
@@ -124,4 +124,14 @@ struct ComparisonView:View {
     var pair:(String,String,String){pairs[selected]}
     var available:Bool{m.params.contains{$0.label==pair.1} && m.params.contains{$0.label==pair.2}}
     var body:some View{List{Picker("Comparar",selection:$selected){ForEach(pairs.indices,id:\.self){i in Text(pairs[i].0).tag(i)}};if available{Chart{ForEach([pair.1,pair.2],id:\.self){key in ForEach(Array((m.series[key] ?? []).enumerated()),id:\.offset){_,p in if let value=p.value{LineMark(x:.value("Hora",p.at),y:.value("Valor",value)).foregroundStyle(by:.value("Leitura",key==pair.1 ? "Solicitado":"Medido"))}}}}.frame(height:280);Text("Valores originais da ECU, na mesma unidade. As aquisições são sequenciais e podem ter horários diferentes.").font(.caption)}else{ContentUnavailableView("Par não disponível",systemImage:"chart.xyaxis.line",description:Text("Este perfil não oferece os dois sensores necessários."))}}.navigationTitle("Solicitado × medido").onAppear{m.prefs.graphs=[pair.1,pair.2]}.onChange(of:selected){_,_ in m.prefs.graphs=[pair.1,pair.2]}}
+}
+extension Dashboard {
+    func markRecordingEvent(){
+        guard connected,prefs.recording,let current=sessions.first else{return}
+        do{let at=Date();let millis=String(Int64(at.timeIntervalSince1970*1000));let text=Store.csv([millis,"event",profile.name,"__event__","","","Evento manual",millis,"","0","event"]);let file=try FileHandle(forWritingTo:Store.url(current.filename));defer{try? file.close()};try file.seekToEnd();try file.write(contentsOf:Data(text.utf8));message="Evento marcado em "+at.formatted()}catch{self.error=error.localizedDescription}
+    }
+}
+
+extension Color {
+    var readableForeground:Color {let c=UIColor(self);var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0;c.getRed(&r,green:&g,blue:&b,alpha:&a);return r*0.299+g*0.587+b*0.114>0.55 ? .black:.white}
 }
