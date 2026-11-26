@@ -31,7 +31,7 @@ extension Dashboard {
     func updateConnectionSummary(){
         let valid=params.filter{!unavailable.contains($0.label) && readings[$0.label]?.fresh==true && readings[$0.label]?.value != nil}
         let sensors=valid.filter{!["42","Battery"].contains($0.label)}
-        status=sensors.isEmpty ? "Conectado · somente tensão recebida. Confira o perfil e a ignição.":"\(profile.name) · \(valid.count) parâmetros respondendo"
+        status=valid.isEmpty ? "Adaptador conectado · central sem novas leituras":sensors.isEmpty ? "Conectado · somente tensão recebida. Confira o perfil e a ignição.":"\(profile.name) · \(valid.count) parâmetros respondendo"
     }
     func relativeReading(_ p:Param,_ reading:Reading)->Reading {
         guard experience.relativePressure,["TurboPress","TurboInstr","IntakeAirPress","IntakeAirPressInstr","0B"].contains(p.label),let raw=reading.value else{return reading}

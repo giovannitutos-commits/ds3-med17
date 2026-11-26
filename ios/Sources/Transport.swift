@@ -76,10 +76,10 @@ extension ELMCommands {
         guard let pair=pairs.first, pair.2 || pairs.count==1 || !writeUUID.isEmpty || !notifyUUID.isEmpty else{fail(AppError("Mais de um serviço BLE possível. Configure os UUIDs UART informados pelo fabricante."));return}
         tx=pair.0;rx=pair.1;p.setNotifyValue(true,for:pair.1)
     }
-    func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor characteristic:CBCharacteristic,error:Error?){if let e=error{fail(e)}else if characteristic === rx && characteristic.isNotifying{finishConnection()}}
-    func peripheral(_ p:CBPeripheral,didUpdateValueFor characteristic:CBCharacteristic,error:Error?){if let e=error{fail(e)}else if characteristic === rx,let data=characteristic.value{ingest(data)}}
-    func peripheral(_ p:CBPeripheral,didWriteValueFor characteristic:CBCharacteristic,error:Error?){if let e=error{outgoing=[];writing=false;fail(e)}else{writing=false;flushBLE()}}
-    func peripheralIsReady(toSendWriteWithoutResponse p:CBPeripheral){flushBLE()}
+    func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor characteristic:CBCharacteristic,error:Error?){guard p === peripheral else{return};if let e=error{fail(e)}else if characteristic === rx && characteristic.isNotifying{finishConnection()}}
+    func peripheral(_ p:CBPeripheral,didUpdateValueFor characteristic:CBCharacteristic,error:Error?){guard p === peripheral else{return};if let e=error{fail(e)}else if characteristic === rx,let data=characteristic.value{ingest(data)}}
+    func peripheral(_ p:CBPeripheral,didWriteValueFor characteristic:CBCharacteristic,error:Error?){guard p === peripheral else{return};if let e=error{outgoing=[];writing=false;fail(e)}else{writing=false;flushBLE()}}
+    func peripheralIsReady(toSendWriteWithoutResponse p:CBPeripheral){if p === peripheral{flushBLE()}}
     private func flushBLE(){guard let p=peripheral,let tx=tx,!writing,!outgoing.isEmpty else{return};let type:CBCharacteristicWriteType=tx.properties.contains(.write) ? .withResponse:.withoutResponse;if type == .withoutResponse && !p.canSendWriteWithoutResponse{return};let chunk=outgoing.removeFirst();writing=type == .withResponse;p.writeValue(chunk,for:tx,type:type);if type == .withoutResponse{flushBLE()}}
     private func receiveTCP(_ c:NWConnection){
         c.receive(minimumIncompleteLength:1,maximumLength:65536){[weak self]data,_,complete,error in Task{@MainActor in

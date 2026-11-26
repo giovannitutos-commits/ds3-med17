@@ -105,10 +105,13 @@ enum Decoder {
                 sender=first;var tail=Array(words.dropFirst())
                 if tail.first?.count==1{tail.removeFirst()} // Optional DLC from ATD1.
                 payload=tail.joined()
+            }else if compact.hasPrefix("18DA"),compact.count>10 {
+                sender=String(compact.prefix(8));payload=String(compact.dropFirst(8))
+                if payload.count%2==1,let dlc=payload.first,dlc>="0",dlc<="8"{payload.removeFirst()}
             }else if compact.count>5,compact.count%2==1,compact.prefix(3).allSatisfy({"0123456789ABCDEF".contains($0)}) {
                 sender=String(compact.prefix(3));payload=String(compact.dropFirst(3))
-            }else if compact.hasPrefix("18DA"),compact.count>10,compact.count%2==0 {
-                sender=String(compact.prefix(8));payload=String(compact.dropFirst(8))
+            }else if compact.count>=8,let id=Int(compact.prefix(3),radix:16),(0x7E8...0x7EF).contains(id),compact.slice(3,4)=="8" {
+                sender=String(compact.prefix(3));payload=String(compact.dropFirst(4))
             }
             if let sender=sender,payload.hex,payload.count%2==0 {
                 finish();let data=bytes(payload);guard let first=data.first else{continue}
@@ -181,7 +184,11 @@ enum Decoder {
         return Reading(value:value,display:display)
     }
     static func pid(_ raw:String,_ pid:String)->Double? {
-        guard let msg=messages(raw).first(where:{$0.hasPrefix("41"+pid)}) else{return nil}
+        let required=["0C","10","5E","42"].contains(pid) ? 8:6
+        let lines=raw.uppercased().components(separatedBy:.newlines)
+        let primary=lines.filter{$0.trimmingCharacters(in:.whitespaces).hasPrefix("7E8") || $0.trimmingCharacters(in:.whitespaces).hasPrefix("18DAF110")}.joined(separator:"\n")
+        let replies=messages(primary)+messages(raw)
+        guard let msg=replies.first(where:{$0.hasPrefix("41"+pid) && $0.count>=required}) else{return nil}
         let data=String(msg.dropFirst(4));let b=stride(from:0,to:data.count,by:2).compactMap{Int(data.slice($0,min($0+2,data.count)),radix:16)}
         guard let a=b.first else{return nil};let pair=b.count>=2 ? Double(a*256+b[1]):nil
         switch pid {case "0C":return pair.map{$0/4};case "0D","0B","33":return Double(a);case "05","0F":return Double(a-40);case "04","11","2F":return Double(a)*100/255;case "10":return pair.map{$0/100};case "5E":return pair.map{$0*0.05};case "42":return pair.map{$0/1000};default:return nil}

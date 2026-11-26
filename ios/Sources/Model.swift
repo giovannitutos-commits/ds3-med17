@@ -23,6 +23,7 @@ import AudioToolbox
     private var worker:Task<Void,Never>?;private var pending:[Operation]=[];private var stopRequested=false;private var disconnectRequested=false
     private var seenFaults=Set<String>();private var dtcBaseline=false
     private var canGeneric=true
+    private var lastTelemetry=Date.distantPast
     private var recordingSession:SessionInfo?;private var lastRecord=Date.distantPast;private var lastFault=Date.distantPast;private var lastModule=Date.distantPast
     private var activeAlarm:[String:String]=[:];private var alarmStarted:[String:TimeInterval]=[:];private var alarmPersisted=Date.distantPast;private var lastAlarm:[String:Date]=[:];private var lastShift=false
     private var backgroundTask:UIBackgroundTaskIdentifier = .invalid
@@ -127,7 +128,7 @@ import AudioToolbox
 
                 for cmd in commands{try await readGroup(cmd);if profile.name != "OBD-II" && profile.usable.contains(where:{!unavailable.contains($0.label) && readings[$0.label]?.fresh==true && readings[$0.label]?.value != nil}){break}}
                 try require(profile.usable.contains{!unavailable.contains($0.label) && readings[$0.label]?.fresh==true && readings[$0.label]?.value != nil},"O adaptador respondeu, mas não retornou parâmetros válidos deste perfil.")
-                connected=true;connecting=false;retryCount=0;connectionStage="Conectado";updateConnectionSummary();UIApplication.shared.isIdleTimerDisabled=true
+                connected=true;connecting=false;lastTelemetry=Date();retryCount=0;connectionStage="Conectado";updateConnectionSummary();UIApplication.shared.isIdleTimerDisabled=true
                 var index=0;var priorityIndex=0;var tpmsIndex=0;var tpmsAt=Date.distantPast;var misses=0;var tpmsWasEnabled=prefs.tpms
                 while !Task.isCancelled && !disconnectRequested {
                     if !pending.isEmpty {let op=pending.removeFirst();do{try await execute(op)}catch{self.error=error.localizedDescription};busy=false;actionRunning=false;stopRequested=false;if disconnectRequested{break}}
@@ -138,7 +139,7 @@ import AudioToolbox
                         let cmd:String
                         if index%5 != 4 && !priority.isEmpty{cmd=priority[priorityIndex%priority.count];priorityIndex+=1}
                         else{cmd=commands[(index/5)%commands.count]}
-                        index+=1;try await readGroup(cmd);updateConnectionSummary()
+                        index+=1;try await readGroup(cmd);updateConnectionSummary();try require(Date().timeIntervalSince(lastTelemetry)<20,"O scanner responde, mas a central está sem novas leituras há 20 segundos. Confira ignição, perfil e cabo OBD.")
                     }
                     if prefs.tpms != tpmsWasEnabled{misses=0;tpmsWasEnabled=prefs.tpms;tpmsNotice=""}
                     if prefs.tpms && showTPMS && profile.category==0 && session != nil && prefs.protocolName=="CAN" && misses<8 && Date().timeIntervalSince(tpmsAt)>0.75 {
@@ -173,7 +174,7 @@ import AudioToolbox
         }
     }
     func publish(_ p:Param,_ reading:Reading?){
-        guard let r=reading else{unavailable.insert(p.label);return};unavailable.remove(p.label);readings[p.label]=r
+        guard let r=reading else{unavailable.insert(p.label);return};unavailable.remove(p.label);readings[p.label]=r;if r.value != nil{lastTelemetry=Date()}
         let positions=Set(p.enums.values)
         if !transmissionAutomatic && positions.isSuperset(of:["P","R","N","D"]),let value=r.value,let position=p.enums[String(Int(value))],(p.label=="Gear" ? ["P","D"]:["P","R","N","D","M"]).contains(position) {
             transmissionAutomatic=true
