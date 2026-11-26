@@ -30,6 +30,14 @@ import AudioToolbox
     private var cancellable:AnyCancellable?
     enum Operation {case faults,clear,capture(String,Bool),routine(Routine,Int?),learning, module(Int,String)}
     override init(){super.init();location.delegate=self;do{let c=try Catalog();catalog=c;profile=c.profiles.first{$0.name==prefs.profile} ?? Catalog.generic;ensureDefaults()}catch{self.error="Catálogo indisponível: "+error.localizedDescription};cancellable=elm.objectWillChange.sink{[weak self] _ in self?.objectWillChange.send()}
+        // Migrate the former voltage-only discovery layout once, preserving later user choices.
+        if !UserDefaults.standard.bool(forKey:"OBDDiscoveryLayout3.2.25") {
+            for orientation in [false,true] {
+                let key="OBD-II"+(orientation ? ":landscape":":portrait")
+                if let old=prefs.layouts[key],Set(old.selected).isSubset(of:["42"]){prefs.layouts[key]=Self.defaults(Catalog.generic.usable,orientation)}
+            }
+            UserDefaults.standard.set(true,forKey:"OBDDiscoveryLayout3.2.25");save()
+        }
         // Persisted active alarms are closed after an interrupted process.
         for i in events.indices where events[i].end==nil{events[i].end=Date();events[i].reason="Aplicativo interrompido"}
     }

@@ -79,11 +79,11 @@ struct ClusterCanvasView: View {
 
     func positioned(_ item: CanvasItem, items: [CanvasItem], width: CGFloat, height: CGFloat, wide: Bool) -> some View {
         element(item)
-            .frame(width: width * item.size, height: width * item.size)
+            .frame(width: width * CGFloat(item.size), height: width * CGFloat(item.size))
             .overlay {
                 if editing { RoundedRectangle(cornerRadius: 12).stroke(selection == item.id ? Color(hex: m.prefs.accent) : .gray, lineWidth: 1) }
             }
-            .position(x: item.x * width, y: item.y * height)
+            .position(x: CGFloat(item.x) * width, y: CGFloat(item.y) * height)
             .gesture(DragGesture().onChanged { value in
                 guard editing else { return }
                 if dragOrigin == nil { dragOrigin = item; remember(items) }
@@ -91,11 +91,11 @@ struct ClusterCanvasView: View {
                 guard let origin = dragOrigin, origin.id == item.id else { return }
                 var copy = m.clusterItems(wide)
                 if let i = copy.firstIndex(where: { $0.id == item.id }) {
-                    let half = width * item.size / 2
-                    let x = origin.x * width + value.translation.width
-                    let y = origin.y * height + value.translation.height
-                    copy[i].x = min(width - half, max(half, (x / 20).rounded() * 20)) / width
-                    copy[i].y = min(height - half, max(half, (y / 20).rounded() * 20)) / height
+                    let half = width * CGFloat(item.size) / 2
+                    let x = CGFloat(origin.x) * width + value.translation.width
+                    let y = CGFloat(origin.y) * height + value.translation.height
+                    copy[i].x = Double(min(width - half, max(half, (x / 20).rounded() * 20)) / width)
+                    copy[i].y = Double(min(height - half, max(half, (y / 20).rounded() * 20)) / height)
                     m.setCluster(copy, wide)
                 }
             }.onEnded { _ in dragOrigin = nil })

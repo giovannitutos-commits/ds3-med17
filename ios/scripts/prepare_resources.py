@@ -24,3 +24,38 @@ with zipfile.ZipFile(io.BytesIO(audio)) as z:
   assert hashlib.sha256(content).hexdigest()==audio_manifest['files'][name]
   (out/name).write_bytes(content)
 print('Verified audio resources:',len(audio_manifest['files']))
+
+# Android permits null enum maps and localizes catalog strings at runtime.
+# Normalize only presentation fields for Swift's nonoptional Codable models.
+translations=json.loads((out/'catalog_pt-BR.json').read_text())
+def localized(text):
+ return translations.get(text,text)
+for name in ['profiles.json','learning.json']:
+ value=json.loads((out/name).read_text())
+ parameters=[param for profile in value for param in profile['parameters']] if name=='profiles.json' else value
+ for param in parameters:
+  param['enum']=param.get('enum') or {}
+  param['description']=localized(param['description'])
+  param['enum']={key:localized(text) for key,text in param['enum'].items()}
+ (out/name).write_text(json.dumps(value,ensure_ascii=False))
+value=json.loads((out/'actions.json').read_text())
+for group in value:
+ for action in group['actions']:
+  for field in ['name','tip']:action[field]=localized(action[field])
+  action['results']=[localized(text) for text in action['results']]
+(out/'actions.json').write_text(json.dumps(value,ensure_ascii=False))
+value=json.loads((out/'help.json').read_text())
+for entry in value:entry['text']=localized(entry['text'])
+(out/'help.json').write_text(json.dumps(value,ensure_ascii=False))
+for file in out.glob('*.dtc.txt'):
+ lines=[]
+ raw=file.read_bytes()
+ try:text=raw.decode('utf-8')
+ except UnicodeDecodeError:text=raw.decode('cp1252',errors='replace')
+ for line in text.splitlines():
+  fields=line.split(';')
+  if len(fields)>=4:
+   fields[2]=localized(fields[2]);fields[3]=localized(fields[3])
+  lines.append(';'.join(fields))
+ file.write_text('\n'.join(lines))
+print('Normalized optional enum maps and Portuguese presentation strings; ECU commands unchanged')
