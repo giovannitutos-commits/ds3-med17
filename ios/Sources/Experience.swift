@@ -63,7 +63,7 @@ struct AdaptiveDock:View {
             if !ids.isEmpty{group(ids)}
             Button(action:settings){
                 Image(systemName:"gearshape.fill").font(.title3)
-                    .frame(width:48,height:54)
+                    .frame(width:44,height:44)
                     .modifier(DockSurface())
                     .contentShape(Rectangle())
             }.buttonStyle(.plain)
@@ -73,8 +73,8 @@ struct AdaptiveDock:View {
     }
     func group(_ ids:[Int])->some View {
         HStack(spacing:2){ForEach(ids,id:\.self){id in let item=DockDestination.all[id]
-            Button{if preview{selection=id}else{m.activePage=id;selection=id}}label:{VStack(spacing:3){Image(systemName:item.icon).foregroundStyle(selection==id ? Color(hex:m.prefs.accent).readableForeground:Color.primary).font(.system(size:19,weight:.semibold)).frame(width:40,height:32).background(selection==id ? Color(hex:m.prefs.accent):.clear,in:Circle());if m.experience.showLabels{Text(item.title).font(.system(size:10,weight:selection==id ? .bold:.regular)).lineLimit(1).minimumScaleFactor(0.65)}}.foregroundStyle(selection==id ? Color.primary:Color.secondary).frame(width:m.experience.showLabels ? 51:43,height:54)}.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("dock-\(id)")
-        }}.padding(5).modifier(DockSurface())
+            Button{if preview{selection=id}else{m.activePage=id;selection=id}}label:{VStack(spacing:3){Image(systemName:item.icon).foregroundStyle(selection==id ? Color(hex:m.prefs.accent).readableForeground:Color.primary).font(.system(size:19,weight:.semibold)).frame(width:34,height:27).background(selection==id ? Color(hex:m.prefs.accent):.clear,in:Circle());if m.experience.showLabels{Text(item.title).font(.system(size:10,weight:selection==id ? .bold:.regular)).lineLimit(1).minimumScaleFactor(0.65)}}.foregroundStyle(selection==id ? Color.primary:Color.secondary).frame(width:m.experience.showLabels ? 46:38,height:44)}.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("dock-\(id)")
+        }}.padding(3).modifier(DockSurface())
     }
 }
 struct DockSurface:ViewModifier {
@@ -83,7 +83,16 @@ struct DockSurface:ViewModifier {
 }
 struct DockSettingsView:View {
     @EnvironmentObject var m:Dashboard;@State private var selected=0
+    @AppStorage("fd.hideHeader") private var hideHeader=false
+    @AppStorage("fd.hideStatus") private var hideStatus=false
+    @AppStorage("fd.hideDock") private var hideDock=false
     var body:some View{Form{
+        Section("Tela cheia · Painel e Cluster"){
+            Toggle("Ocultar cabeçalho",isOn:$hideHeader)
+            Toggle("Ocultar barra de status do iPhone",isOn:$hideStatus)
+            Toggle("Ocultar dock",isOn:$hideDock)
+            Text("Use o botão de tela cheia no cabeçalho ou toque no espaço vazio do Painel. O botão Mostrar barras restaura a navegação.").font(.caption).foregroundStyle(.secondary)
+        }
         Section("Prévia"){AdaptiveDock(selection:$selected,settings:{},preview:true).environmentObject(m).padding(.vertical,8)}
         Section("Aparência"){Picker("Estilo",selection:$m.experience.dockStyle){ForEach(["Expressive","Clássica","ColorOS"],id:\.self){Text($0)}};Toggle("Mostrar nomes",isOn:$m.experience.showLabels);Text("A dock diminui quando você remove um atalho. Na ColorOS, Painel e Configurações ficam separados.").font(.caption).foregroundStyle(.secondary)}
         Section("Atalhos · arraste para ordenar") {ForEach(m.experience.shortcuts,id:\.self){id in if (0...4).contains(id){Label(DockDestination.all[id].title,systemImage:DockDestination.all[id].icon)}}.onMove{from,to in m.experience.shortcuts.move(fromOffsets:from,toOffset:to)}.onDelete{indices in m.experience.shortcuts.remove(atOffsets:indices)}

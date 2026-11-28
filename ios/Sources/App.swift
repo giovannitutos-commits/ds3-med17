@@ -15,26 +15,64 @@ struct GlassControl:ViewModifier {
 struct RootView:View {
     @EnvironmentObject var m:Dashboard
     @State private var settings=false;@State private var intro=false;@State private var connection=false
+    @State private var immersive=false
+    @State private var editPanel=false
+    @AppStorage("fd.hideHeader") private var hideHeader=false
+    @AppStorage("fd.hideStatus") private var hideStatus=false
+    @AppStorage("fd.hideDock") private var hideDock=false
+    private var dashboardPage:Bool { m.activePage == 0 || m.activePage == 1 }
+    private var headerHidden:Bool { dashboardPage && (hideHeader || immersive) }
+    private var dockHidden:Bool { dashboardPage && (hideDock || immersive) }
+    private var statusHidden:Bool { dashboardPage && (hideStatus || immersive) }
+    private func toggleImmersive(){withAnimation(.easeInOut(duration:0.2)){immersive.toggle()}}
+    private func restoreChrome(){withAnimation(.easeInOut(duration:0.2)){immersive=false;hideHeader=false;hideStatus=false;hideDock=false}}
+    private var compactHeader:some View {
+        HStack(spacing:6){
+            VStack(alignment:.leading,spacing:1){
+                Text("FrenchDiag").font(.system(size:16,weight:.bold)).lineLimit(1).fixedSize(horizontal:true,vertical:false)
+                Text(m.profile.name).font(.system(size:10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.65)
+            }.layoutPriority(2)
+            Spacer(minLength:0)
+            Button{connection=true}label:{
+                HStack(spacing:4){Circle().fill(m.connected ? .green:m.connecting ? .orange:.gray).frame(width:6,height:6)
+                    Text(m.connected ? "Conectado":m.connecting ? "Conectando":"Offline").font(.system(size:10,weight:.medium)).lineLimit(1)
+                }.padding(.horizontal,7).frame(height:28).modifier(GlassControl())
+            }.buttonStyle(.plain).accessibilityLabel("Estado da conexão")
+            HStack(spacing:0){
+                headerButton(m.prefs.recording ? "record.circle.fill":"record.circle",label:m.prefs.recording ? "Pausar gravação":"Iniciar gravação",color:m.prefs.recording ? .red:.primary){m.prefs.recording.toggle();m.save()}
+                if !m.faults.isEmpty{headerButton("exclamationmark.triangle.fill",label:"Falhas detectadas",color:.orange){m.activePage=2}}
+                if m.activePage==0{headerButton("slider.horizontal.3",label:"Personalizar painel",color:Color(hex:m.prefs.accent)){editPanel=true}}
+                if dashboardPage{headerButton("arrow.up.left.and.arrow.down.right",label:"Tela cheia",color:.primary){toggleImmersive()}}
+            }.padding(.horizontal,2).modifier(GlassControl())
+        }.frame(maxWidth:.infinity).padding(.horizontal,4)
+    }
+    private func headerButton(_ icon:String,label:String,color:Color,action:@escaping ()->Void)->some View {
+        Button(action:action){Image(systemName:icon).font(.system(size:15,weight:.semibold)).foregroundStyle(color).frame(width:30,height:40).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(label)
+    }
     var body:some View {
         ZStack {
             if let image=UIImage(contentsOfFile:Store.url("background.jpg").path){Image(uiImage:image).resizable().scaledToFill().ignoresSafeArea().overlay(Color.black.opacity(m.experience.dim)).allowsHitTesting(false)}
             NavigationStack {
-                Group {switch m.activePage {
-                case 1:ClusterCanvasView()
-                case 2:DiagnosticHomeView()
-                case 3:WorkshopHomeView()
-                case 4:HistoryView()
-                default:PanelView()
-                }}.navigationTitle(DockDestination.all[min(4,max(0,m.activePage))].title).navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement:.topBarLeading){VStack(alignment:.leading){Text("FrenchDiag").font(.headline);Text(m.profile.name).font(.caption2)}}
-                    ToolbarItem(placement:.principal){Button{connection=true}label:{HStack(spacing:5){Circle().fill(m.connected ? .green:m.connecting ? .orange:.gray).frame(width:7,height:7);Text(m.connectionStage).font(.caption).lineLimit(1)}.padding(7).modifier(GlassControl())}.accessibilityLabel("Estado da conexão")}
-                    ToolbarItemGroup(placement:.topBarTrailing){
-                        Button{m.prefs.recording.toggle();m.save()}label:{Image(systemName:m.prefs.recording ? "record.circle.fill":"record.circle").foregroundStyle(m.prefs.recording ? Color.red:Color.primary)}.accessibilityLabel(m.prefs.recording ? "Pausar gravação":"Iniciar gravação")
-                        if !m.faults.isEmpty{Button{m.activePage=2}label:{Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)}.accessibilityLabel("Falhas detectadas")}
+                Group {
+                    Group {switch m.activePage {
+                    case 1:ClusterCanvasView()
+                    case 2:DiagnosticHomeView()
+                    case 3:WorkshopHomeView()
+                    case 4:HistoryView()
+                    default:PanelView(edit:$editPanel,onBlankTap:toggleImmersive)
+                    }}
+                    .safeAreaInset(edge:.bottom,spacing:0){
+                        if !dockHidden{AdaptiveDock(selection:$m.activePage,settings:{settings=true})}
+                        if headerHidden || dockHidden || statusHidden{
+                            HStack{Spacer();Button(action:restoreChrome){Image(systemName:"arrow.down.right.and.arrow.up.left").font(.system(size:15,weight:.semibold)).frame(width:44,height:44).modifier(GlassControl())}.buttonStyle(.plain).accessibilityLabel("Mostrar barras")}
+                            .padding(.horizontal,8)
+                        }
                     }
                 }
-                .safeAreaInset(edge:.bottom){AdaptiveDock(selection:$m.activePage,settings:{settings=true})}
+                .navigationTitle(DockDestination.all[min(4,max(0,m.activePage))].title).navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.principal){compactHeader}}
+                .toolbar(headerHidden ? .hidden:.visible,for:.navigationBar)
+                .statusBarHidden(statusHidden)
             }
         }
         .sheet(isPresented:$settings){NavigationStack{SettingsView().toolbar{ToolbarItem(placement:.confirmationAction){Button("Concluir"){m.save();settings=false}}}}}
@@ -83,33 +121,70 @@ struct SpanLayout:Layout {
 }
 struct PanelView:View {
     @EnvironmentObject var m:Dashboard
-    @State private var edit=false
+    @Binding var edit:Bool
+    var onBlankTap:()->Void
     var body:some View {GeometryReader{g in let landscape=g.size.width>g.size.height;let config=m.layout(landscape)
-        ScrollView{VStack(spacing:5){
+        ScrollView{VStack(spacing:config.dense ? 3:5){
             if m.connecting{ProgressView(m.status).padding()}
             if !m.connected,!m.readings.isEmpty{Label("Últimas leituras · "+(m.readings.values.map{$0.at}.max()?.formatted() ?? ""),systemImage:"clock.arrow.circlepath").font(.caption).foregroundStyle(.secondary).padding(8)}
             if !m.connected && !m.connecting {HStack{Text(m.status).font(.caption).foregroundStyle(.secondary);Spacer();Button("Conectar"){m.connect()}.buttonStyle(.bordered)}.padding(.vertical,4)}
             if m.prefs.shiftEnabled && config.shiftPosition==0{ShiftStrip()}
             SpanLayout(columns:config.columns,spacing:config.dense ? 3:8){
-                ForEach(config.selected,id:\.self){key in if let p=m.params.first(where:{$0.label==key}){let tile=config.tiles[key] ?? Tile();ParameterTile(p:p,tile:tile,units:config.showUnits,shortLabels:config.shortLabels,landscape:landscape).layoutValue(key:SpanKey.self,value:tile.style=="card" ? tile.span:config.columns)}}
+                ForEach(config.selected,id:\.self){key in if let p=m.params.first(where:{$0.label==key}){let tile=config.tiles[key] ?? Tile();ParameterTile(p:p,tile:tile,units:config.showUnits,shortLabels:config.shortLabels,landscape:landscape,dense:config.dense).layoutValue(key:SpanKey.self,value:tile.style=="card" ? tile.span:config.columns)}}
             }
             if m.prefs.shiftEnabled && config.shiftPosition>0{ShiftStrip()}
             if !m.tpmsNotice.isEmpty{Text(m.tpmsNotice).font(.caption).foregroundStyle(.orange).padding(6)}
-        }.padding(.horizontal,8).padding(.bottom,12)}
-        .toolbar{ToolbarItem(placement:.topBarTrailing){Button{edit=true}label:{Image(systemName:"slider.horizontal.3")}.accessibilityLabel("Personalizar painel")}}
+        }.padding(.horizontal,config.dense ? 4:8).padding(.bottom,config.dense ? 4:12)
+            .frame(minHeight:g.size.height,alignment:.top)
+            .background{Color.clear.contentShape(Rectangle()).onTapGesture(perform:onBlankTap)}
+        }
         .sheet(isPresented:$edit){NavigationStack{PanelEditor(landscape:landscape).toolbar{ToolbarItem(placement:.confirmationAction){Button("Concluir"){edit=false}}}}}
     }}
 }
 struct ParameterTile:View {
     @EnvironmentObject var m:Dashboard
     @State private var detail=false
-    let p:Param;let tile:Tile;let units:Bool;var shortLabels=true;var landscape=false
+    let p:Param;let tile:Tile;let units:Bool;var shortLabels=true;var landscape=false;var dense=true
+    var valueSize:Double{dense ? max(10,tile.fontSize*0.84):tile.fontSize}
     var body:some View {
         let data=m.display(p,m.readings[p.label]);let alarm=m.alarmOn(p)
+        let accent=Color(hex:tile.color=="#BFF078" ? m.prefs.accent:tile.color)
+        let stale=m.readings[p.label] != nil && m.fresh(p.label)==nil
         Group {
-            if tile.style=="card" {VStack(alignment:.leading,spacing:4){Text(PanelLabel.title(p,short:shortLabels,span:tile.span)).font(.system(size:max(9,tile.fontSize-4))).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true);HStack(alignment:.firstTextBaseline,spacing:2){Text(data.0).font(.system(size:tile.fontSize,weight:.bold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5);if units{Text(data.1).font(.system(size:max(8,tile.fontSize-5))).lineLimit(1).minimumScaleFactor(0.5)}}.foregroundStyle(Color(hex:tile.color=="#BFF078" ? m.prefs.accent:tile.color));extrema.font(.system(size:9)).foregroundStyle(.secondary);if m.readings[p.label] != nil && (m.fresh(p.label)==nil){Label("Última leitura",systemImage:"clock").font(.system(size:8)).foregroundStyle(.secondary)}}.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).padding(6).frame(minHeight:68)}
-            else {VStack(spacing:2){HStack{Text(p.title).font(.system(size:tile.fontSize)).lineLimit(2);Spacer(minLength:4);extrema.font(.system(size:9)).foregroundStyle(.secondary);Text(data.0+(units ? " "+data.1:"")).font(.system(size:tile.fontSize,weight:.semibold)).monospacedDigit().foregroundStyle(Color(hex:tile.color=="#BFF078" ? m.prefs.accent:tile.color)).lineLimit(1).minimumScaleFactor(0.5)};if tile.style=="bar"{GeometryReader{g in let value=m.fresh(p.label)?.value;let ratio=value.map{min(1,max(0,($0-tile.minimum)/max(0.001,tile.maximum-tile.minimum)))} ?? 0;ZStack(alignment:.leading){Capsule().fill(.gray.opacity(0.2));Capsule().fill(Color(hex:tile.color=="#BFF078" ? m.prefs.accent:tile.color)).frame(width:g.size.width*ratio)}}.frame(height:4)}}.padding(7)}
-        }.background(alarm ? Color.red.opacity(0.35):Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:10)).overlay{RoundedRectangle(cornerRadius:10).stroke(alarm ? .red:Color.primary.opacity(0.08),lineWidth:1)}.onTapGesture{detail=true}.sheet(isPresented:$detail){NavigationStack{ParameterDetail(p:p).toolbar{Button("Concluir"){detail=false}}}}.contextMenu{NavigationLink("Ajustar parâmetro"){TileEditor(key:p.label,landscape:landscape)}}
+            if tile.style=="card" {
+                VStack(alignment:.leading,spacing:dense ? 2:4){
+                    Text(PanelLabel.title(p,short:shortLabels,span:tile.span))
+                        .font(.system(size:max(8,valueSize-4))).foregroundStyle(.secondary)
+                        .lineLimit(2).minimumScaleFactor(0.75)
+                    Text(data.0+(units && !data.1.isEmpty ? " "+data.1:""))
+                        .font(.system(size:valueSize,weight:.bold,design:.rounded)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.45).foregroundStyle(accent)
+                    extrema.font(.system(size:dense ? 7:9)).foregroundStyle(.secondary)
+                    if stale{Image(systemName:"clock").font(.system(size:8)).foregroundStyle(.secondary).accessibilityLabel("Última leitura")}
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+                    .padding(dense ? 3:6).frame(minHeight:dense ? 46:68)
+            } else {
+                VStack(spacing:dense ? 1:3){
+                    HStack(spacing:4){
+                        Text(p.title).font(.system(size:valueSize)).lineLimit(1).minimumScaleFactor(0.75)
+                        Spacer(minLength:0)
+                        extrema.font(.system(size:dense ? 7:9)).foregroundStyle(.secondary)
+                        if stale{Image(systemName:"clock").font(.system(size:8)).foregroundStyle(.secondary).accessibilityLabel("Última leitura")}
+                        Text(data.0+(units ? " "+data.1:"")).font(.system(size:valueSize,weight:.semibold)).monospacedDigit().foregroundStyle(accent).lineLimit(1).minimumScaleFactor(0.55).layoutPriority(1)
+                    }
+                    if tile.style=="bar"{GeometryReader{g in
+                        let value=m.fresh(p.label)?.value
+                        let ratio=value.map{min(1,max(0,($0-tile.minimum)/max(0.001,tile.maximum-tile.minimum)))} ?? 0
+                        ZStack(alignment:.leading){Capsule().fill(.gray.opacity(0.2));Capsule().fill(accent).frame(width:g.size.width*ratio)}
+                    }.frame(height:dense ? 3:4)}
+                }.padding(.horizontal,dense ? 5:7).padding(.vertical,dense ? 3:7)
+            }
+        }.background(alarm ? Color.red.opacity(0.35):Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:dense ? 7:10))
+            .overlay{RoundedRectangle(cornerRadius:dense ? 7:10).stroke(alarm ? .red:Color.primary.opacity(0.08),lineWidth:1)}
+            .accessibilityElement(children:.combine)
+            .onTapGesture{detail=true}
+            .sheet(isPresented:$detail){NavigationStack{ParameterDetail(p:p).toolbar{Button("Concluir"){detail=false}}}}
+            .contextMenu{NavigationLink("Ajustar parâmetro"){TileEditor(key:p.label,landscape:landscape)}}
     }
     @ViewBuilder var extrema:some View {if tile.showExtrema,let e=m.extrema[p.label]{Text("↓ \(number(e.0,0))  ↑ \(number(e.1,0)) \(p.unit) ECU").lineLimit(1).minimumScaleFactor(0.5)}}
 }

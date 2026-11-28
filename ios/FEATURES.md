@@ -38,3 +38,6 @@ Bluetooth SPP clássico não é BLE e não passa a funcionar por atualização d
 A compilação executa os testes XCTest de decodificação, catálogo, roteamento, CSV, identificação manual e recuperação opcional, além da navegação em simulador. Aprovação em simulador não substitui teste físico com o veículo e o scanner do usuário.
 
 O IPA é unsigned, arm64, para assinatura pessoal antes de instalar. Não é uma publicação na App Store ou TestFlight.
+
+## Layout compacto iOS
+Cabeçalho único com nome completo, conexão e ações compactas; cartões densos com altura mínima de 46 pt, barras mais finas, unidades no mesmo texto do valor e sinalização de leitura antiga. Até 14 colunas no editor. Em Temas e navegação, cabeçalho, barra de status e dock podem ser ocultados separadamente no Painel e Cluster. Tela cheia por botão ou toque no espaço vazio do Painel; Mostrar barras restaura os controles. Preferências e transporte OBD existentes são preservados.
