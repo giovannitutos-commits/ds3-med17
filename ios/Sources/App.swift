@@ -25,7 +25,7 @@ struct RootView:View {
     private var dockHidden:Bool { dashboardPage && (hideDock || immersive) }
     private var statusHidden:Bool { dashboardPage && (hideStatus || immersive) }
     private func toggleImmersive(){withAnimation(.easeInOut(duration:0.2)){immersive.toggle()}}
-    private func restoreChrome(){withAnimation(.easeInOut(duration:0.2)){immersive=false;hideHeader=false;hideStatus=false;hideDock=false}}
+    private func restoreChrome(){immersive=false;hideHeader=false;hideStatus=false;hideDock=false}
     private var compactHeader:some View {
         HStack(spacing:6){
             VStack(alignment:.leading,spacing:1){
@@ -53,20 +53,31 @@ struct RootView:View {
         ZStack {
             if let image=UIImage(contentsOfFile:Store.url("background.jpg").path){Image(uiImage:image).resizable().scaledToFill().ignoresSafeArea().overlay(Color.black.opacity(m.experience.dim)).allowsHitTesting(false)}
             NavigationStack {
-                Group {
+                VStack(spacing:0) {
                     Group {switch m.activePage {
                     case 1:ClusterCanvasView()
                     case 2:DiagnosticHomeView()
                     case 3:WorkshopHomeView()
                     case 4:HistoryView()
                     default:PanelView(edit:$editPanel,onBlankTap:toggleImmersive)
-                    }}
-                    .safeAreaInset(edge:.bottom,spacing:0){
-                        if !dockHidden{AdaptiveDock(selection:$m.activePage,settings:{settings=true})}
-                        if headerHidden || dockHidden || statusHidden{
-                            HStack{Spacer();Button(action:restoreChrome){Image(systemName:"arrow.down.right.and.arrow.up.left").font(.system(size:15,weight:.semibold)).frame(width:44,height:44).modifier(GlassControl())}.buttonStyle(.plain).accessibilityLabel("Mostrar barras")}
-                            .padding(.horizontal,8)
-                        }
+                    }}.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    if !dockHidden {
+                        AdaptiveDock(selection:$m.activePage,settings:{settings=true})
+                    }
+                    if headerHidden || dockHidden || statusHidden {
+                        HStack {
+                            Spacer()
+                            Button(action:restoreChrome) {
+                                Image(systemName:"arrow.down.right.and.arrow.up.left")
+                                    .font(.system(size:16,weight:.semibold))
+                                    .frame(width:48,height:48)
+                                    .background(Color(uiColor:.secondarySystemBackground),in:Circle())
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Mostrar barras")
+                            .accessibilityIdentifier("restore-chrome")
+                        }.padding(.horizontal,8)
                     }
                 }
                 .navigationTitle(DockDestination.all[min(4,max(0,m.activePage))].title).navigationBarTitleDisplayMode(.inline)
