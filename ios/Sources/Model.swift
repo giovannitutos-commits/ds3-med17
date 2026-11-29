@@ -11,6 +11,7 @@ import AudioToolbox
     private var recordTick=Date.distantPast;private var retry:Task<Void,Never>?;private var retryCount=0
     @Published var prefs=Store.load("preferences.json",Preferences())
     @Published var transmissionAutomatic=false;@Published var fullShiftVisible=false;@Published var connected=false;@Published var connecting=false;@Published var busy=false;@Published var actionRunning=false
+    @Published var showBLEPicker=false
     @Published var status="Pronto para conectar";@Published var message:String?;@Published var error:String?
     @Published var readings:[String:Reading]=[:];@Published var extrema:[String:(Double,Double)]=[:];@Published var series:[String:[TracePoint]]=[:]
     @Published var faults:[Fault]=[];@Published var faultsRead=false;@Published var faultDate:Date?;@Published var tpmsNotice=""
@@ -98,7 +99,9 @@ import AudioToolbox
     func autoConnect(){if prefs.autoConnect && !connected && !connecting{connect()}}
     func connect(){
         retry?.cancel();retry=nil
-        guard !connected && !connecting,let catalog=catalog else{return};error=nil;message=nil;connecting=true;status="Buscando adaptador";connectionStage="Buscando adaptador";stopRequested=false;disconnectRequested=false
+        guard !connected && !connecting,let catalog=catalog else{return};error=nil;message=nil
+        if prefs.transport=="BLE" && UUID(uuidString:prefs.bleID)==nil{showBLEPicker=true;status="Selecione o adaptador Bluetooth";return}
+        connecting=true;status="Buscando adaptador";connectionStage="Buscando adaptador";stopRequested=false;disconnectRequested=false
         worker=Task {
             do {
                 elm.writeUUID=prefs.bleWrite;elm.notifyUUID=prefs.bleNotify

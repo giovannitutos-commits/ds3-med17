@@ -1,6 +1,13 @@
 import XCTest
 @testable import FrenchDiag
 final class ConnectionRegressionTests:XCTestCase {
+    @MainActor func testMissingBLESelectionOpensPickerInsteadOfError(){
+        let model=Dashboard();model.prefs.transport="BLE";model.prefs.bleID=""
+        model.connect()
+        XCTAssertTrue(model.showBLEPicker)
+        XCTAssertFalse(model.connecting)
+        XCTAssertNil(model.error)
+    }
     func testCANHeaderAndSingleFrame(){XCTAssertEqual(Decoder.pid("7E8 04 41 0C 27 10 00 00 00>","0C"),2500);XCTAssertEqual(Decoder.pid("7E804410C2710000000>","0C"),2500)}
     func testPIDPrefersEngineAndSkipsTruncatedReplies(){XCTAssertEqual(Decoder.pid("7E9 04 41 0C 00 00 00 00 00\r7E8 04 41 0C 27 10 00 00 00>","0C"),2500);XCTAssertEqual(Decoder.pid("410C27\r410C2710>","0C"),2500)}
     func testCompactHeadersWithDLC(){XCTAssertEqual(Decoder.pid("7E8804410C2710000000>","0C"),2500);XCTAssertEqual(Decoder.pid("18DAF110804410C2710000000>","0C"),2500)}

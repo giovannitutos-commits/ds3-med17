@@ -23,10 +23,10 @@ extension ELMCommands {
     private var generation=0
     var writeUUID="";var notifyUUID=""
     func note(_ text:String) { trace.append(Date().formatted(date:.omitted,time:.standard)+" "+text);if trace.count>2000{trace.removeFirst(trace.count-2000)} }
-    func scan() { if central == nil {central=CBCentralManager(delegate:self,queue:.main)}else if central?.state == .poweredOn {central?.scanForPeripherals(withServices:nil)} }
+    func scan() { devices=[]; if central == nil {central=CBCentralManager(delegate:self,queue:.main)}else if central?.state == .poweredOn {central?.stopScan();bluetoothState="Procurando adaptadores BLE…";central?.scanForPeripherals(withServices:nil)} }
     func stopScan(){central?.stopScan()}
     func centralManagerDidUpdateState(_ central:CBCentralManager) {
-        bluetoothState=central.state == .poweredOn ? "Procurando adaptadores BLE…":"Bluetooth indisponível: \(central.state.rawValue)"
+        switch central.state {case .poweredOn:bluetoothState="Procurando adaptadores BLE…";case .poweredOff:bluetoothState="Bluetooth desligado. Ative em Ajustes.";case .unauthorized:bluetoothState="Permita Bluetooth em Ajustes → FrenchDiag.";case .unsupported:bluetoothState="Bluetooth LE indisponível neste aparelho.";default:bluetoothState="Aguardando Bluetooth…"}
         if central.state == .poweredOn {central.scanForPeripherals(withServices:nil)}
     }
     func centralManager(_ central:CBCentralManager,didDiscover p:CBPeripheral,advertisementData:[String:Any],rssi RSSI:NSNumber) {

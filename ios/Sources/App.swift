@@ -111,6 +111,7 @@ struct RootView:View {
         }
         .sheet(isPresented:$settings){NavigationStack{SettingsView().toolbar{ToolbarItem(placement:.confirmationAction){Button("Concluir"){m.save();settings=false}}}}}
         .sheet(isPresented:$connection){NavigationStack{ConnectionDetailView().toolbar{Button("Concluir"){connection=false}}}}
+        .sheet(isPresented:$m.showBLEPicker){NavigationStack{BLEDevicesView(connectOnSelection:true).toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancelar"){m.showBLEPicker=false}}}}}
         .fullScreenCover(isPresented:$intro){IntroductionView()}
         .background(ShareBridge(url:m.share){m.share=nil}.frame(width:0,height:0))
         .alert(m.error == nil ? "Resultado":"FrenchDiag",isPresented:Binding(get:{m.error != nil || m.message != nil},set:{if !$0{m.error=nil;m.message=nil}})){Button("OK"){m.error=nil;m.message=nil}}message:{Text(m.error ?? m.message ?? "")}

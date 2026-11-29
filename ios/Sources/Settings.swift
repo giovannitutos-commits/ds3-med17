@@ -12,7 +12,7 @@ struct SettingsView:View {
             if m.prefs.profile=="AUTO"{Picker("Categoria",selection:$m.prefs.category){ForEach([0,8,4,1,2],id:\.self){i in Text(moduleName(i)).tag(i)}}}
             Picker("Protocolo",selection:$m.prefs.protocolName){ForEach(["CAN","CAN variável","CAN 250 kbps","KWP rápido","KWP lento"],id:\.self){Text($0)}}.disabled(m.connected || m.connecting)
             Toggle("Conectar ao abrir",isOn:$m.prefs.autoConnect)
-            if m.connected || m.connecting{Button("Desconectar",role:.destructive){m.disconnect()}}else{Button("Conectar"){m.save();m.connect()}}
+            if m.connected || m.connecting{Button("Desconectar",role:.destructive){m.disconnect()}}else{if m.prefs.transport=="BLE" && m.prefs.bleID.isEmpty{NavigationLink("Conectar · selecionar adaptador"){BLEDevicesView()}}else{Button("Conectar"){m.save();m.connect()}}}
             Text(m.status).font(.caption).foregroundStyle(.secondary)
         }
         Section("Leituras") {
@@ -48,7 +48,41 @@ func moduleName(_ cat:Int)->String {switch cat{case 0:return "Motor";case 8:retu
 
 struct BLEDevicesView:View {
     @EnvironmentObject var m:Dashboard
-    var body:some View {List{Section{Text(m.elm.bluetoothState).font(.caption);Button("Buscar adaptadores"){m.elm.scan()};ForEach(m.elm.devices){d in Button{m.prefs.bleID=d.id.uuidString;m.save()}label:{HStack{VStack(alignment:.leading){Text(d.name);Text(d.id.uuidString).font(.caption2).foregroundStyle(.secondary)};Spacer();if m.prefs.bleID==d.id.uuidString{Image(systemName:"checkmark")}}}}};Section("UUIDs opcionais do fabricante"){TextField("Característica de escrita",text:$m.prefs.bleWrite).textInputAutocapitalization(.characters).autocorrectionDisabled();TextField("Característica de notificação",text:$m.prefs.bleNotify).textInputAutocapitalization(.characters).autocorrectionDisabled();Text("Deixe vazio para detectar um par de características de escrita e notificação no mesmo serviço UART. Confira o manual do adaptador se a detecção não funcionar.").font(.caption)}}.navigationTitle("Bluetooth LE").onAppear{m.elm.scan()}.onDisappear{m.elm.stopScan();m.save()}}
+    var connectOnSelection=false
+    var body:some View {
+        List {
+            Section("Adaptadores próximos"){
+                Text(m.elm.bluetoothState).font(.caption)
+                Button("Buscar adaptadores"){m.elm.scan()}
+                if m.elm.devices.isEmpty{Text("Ligue a ignição, mantenha o scanner próximo e confirme que ele suporta Bluetooth LE. Desconecte outros aplicativos OBD.").font(.caption).foregroundStyle(.secondary)}
+                ForEach(m.elm.devices){d in
+                    Button{
+                        m.prefs.bleID=d.id.uuidString
+                        m.save()
+                        if connectOnSelection{m.showBLEPicker=false;m.connect()}
+                    }label:{
+                        HStack{
+                            VStack(alignment:.leading){Text(d.name);Text(d.id.uuidString).font(.caption2).foregroundStyle(.secondary)}
+                            Spacer()
+                            if m.prefs.bleID==d.id.uuidString{Image(systemName:"checkmark")}
+                        }
+                    }
+                }
+            }
+            if !connectOnSelection {
+                Section("Conexão"){
+                    Button("Conectar ao adaptador selecionado"){m.connect()}
+                        .disabled(m.prefs.bleID.isEmpty || m.connected || m.connecting)
+                    Button("Esquecer adaptador",role:.destructive){m.prefs.bleID="";m.save()}.disabled(m.connected || m.connecting)
+                }
+            }
+            Section("UUIDs opcionais do fabricante"){
+                TextField("Característica de escrita",text:$m.prefs.bleWrite).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                TextField("Característica de notificação",text:$m.prefs.bleNotify).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                Text("Deixe vazio para detectar o serviço UART automaticamente.").font(.caption)
+            }
+        }.navigationTitle("Bluetooth LE").onAppear{m.elm.scan()}.onDisappear{m.elm.stopScan();m.save()}
+    }
 }
 struct ShiftSettingsView:View {
     @EnvironmentObject var m:Dashboard
