@@ -47,14 +47,24 @@ struct RootView:View {
             if dashboardPage{headerButton("arrow.up.left.and.arrow.down.right",label:"Tela cheia",color:.primary){toggleImmersive()}}
         }.padding(.horizontal,2).background(.thinMaterial,in:Capsule())
     }
-    private var compactHeader:some View {
-        ViewThatFits(in:.horizontal){
-            HStack(spacing:6){identity;Spacer(minLength:2);connectionBadge;headerActions}
-            VStack(alignment:.leading,spacing:3){
-                identity
-                HStack{connectionBadge;Spacer();headerActions}
+    private func compactHeader(width:CGFloat)->some View {
+        Group {
+            if width >= (m.faults.isEmpty ? 340:380) {
+                HStack(spacing:6){
+                    identity
+                    Spacer(minLength:2)
+                    connectionBadge
+                    headerActions
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            } else {
+                VStack(alignment:.leading,spacing:3){
+                    identity.frame(maxWidth:.infinity,alignment:.leading)
+                    HStack(spacing:6){connectionBadge;Spacer(minLength:2);headerActions}
+                        .frame(maxWidth:.infinity)
+                }
             }
-        }.padding(.horizontal,8).padding(.vertical,3).frame(maxWidth:.infinity,alignment:.leading)
+        }.padding(.horizontal,8).padding(.vertical,3)
+            .frame(width:width,alignment:.leading)
     }
     private func headerButton(_ icon:String,label:String,color:Color,action:@escaping ()->Void)->some View {
         Button(action:action){Image(systemName:icon).font(.system(size:15,weight:.semibold)).foregroundStyle(color).frame(width:30,height:40).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(label)
@@ -63,8 +73,9 @@ struct RootView:View {
         ZStack {
             if let image=UIImage(contentsOfFile:Store.url("background.jpg").path){Image(uiImage:image).resizable().scaledToFill().ignoresSafeArea().overlay(Color.black.opacity(m.experience.dim)).allowsHitTesting(false)}
             NavigationStack {
+                GeometryReader{geometry in
                 VStack(spacing:0) {
-                    if !headerHidden{compactHeader}
+                    if !headerHidden{compactHeader(width:geometry.size.width)}
                     Group {switch m.activePage {
                     case 1:ClusterCanvasView(chromeHidden:headerHidden,onTapControls:toggleImmersive)
                     case 2:DiagnosticHomeView()
@@ -90,6 +101,8 @@ struct RootView:View {
                             .accessibilityIdentifier("restore-chrome")
                         }.padding(.horizontal,8)
                     }
+                }
+                .frame(width:geometry.size.width,height:geometry.size.height,alignment:.topLeading)
                 }
                 .navigationTitle(DockDestination.all[min(4,max(0,m.activePage))].title).navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden,for:.navigationBar)

@@ -5,6 +5,8 @@ final class SmokeTests:XCTestCase {
         continueAfterFailure=false
         let app=XCUIApplication();app.launchArguments=["-ui-testing"];app.launch()
         XCTAssertTrue(app.staticTexts["FrenchDiag"].waitForExistence(timeout:10))
+        let title=app.staticTexts["FrenchDiag"]
+        XCTAssertLessThan(title.frame.minX,app.frame.minX+20)
         let tile=app.descendants(matching:.any)["parameter-0C"].firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout:10))
         tile.tap()

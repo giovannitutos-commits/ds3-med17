@@ -92,7 +92,7 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: FrenchDiag-iOS-3.2.28-b${{ github.run_number }}-Unsigned-IPA
+          name: FrenchDiag-iOS-3.2.29-b${{ github.run_number }}-Unsigned-IPA
           path: |
             ios/dist/FrenchDiag-iOS-*.ipa
             ios/dist/FrenchDiag-iOS-*.ipa.sha256
