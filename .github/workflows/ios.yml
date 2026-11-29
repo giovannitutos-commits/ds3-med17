@@ -92,10 +92,10 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: FrenchDiag-iOS-Unsigned-IPA
+          name: FrenchDiag-iOS-3.2.28-b${{ github.run_number }}-Unsigned-IPA
           path: |
-            ios/dist/FrenchDiag-iOS-Unsigned.ipa
-            ios/dist/FrenchDiag-iOS-Unsigned.ipa.sha256
+            ios/dist/FrenchDiag-iOS-*.ipa
+            ios/dist/FrenchDiag-iOS-*.ipa.sha256
             ios/INSTALL.md
             ios/FEATURES.md
           if-no-files-found: error

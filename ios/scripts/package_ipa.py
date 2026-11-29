@@ -18,7 +18,7 @@ signature=target/'_CodeSignature'
 if signature.exists():shutil.rmtree(signature)
 profile=target/'embedded.mobileprovision'
 if profile.exists():profile.unlink()
-ipa=result/'FrenchDiag-iOS-Unsigned.ipa'
+ipa=result/f'FrenchDiag-iOS-{info["CFBundleShortVersionString"]}-b{info["CFBundleVersion"]}-Unsigned.ipa'
 # ditto preserves executable permissions in the ZIP.
 subprocess.run(['ditto','-c','-k','--keepParent',str(payload),str(ipa)],check=True)
 with zipfile.ZipFile(ipa) as z:

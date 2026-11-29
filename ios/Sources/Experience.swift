@@ -6,14 +6,14 @@ struct CanvasItem:Codable,Identifiable,Equatable {
     var id=UUID().uuidString;var key:String;var kind="dial";var x=0.5;var y=0.25;var size=0.48
 }
 struct ExperiencePreferences:Codable {
-    var dockStyle="Expressive";var shortcuts=[0,1,2,3,4];var showLabels=true;var reducedEffects=false
+    var dockStyle="Fotos";var shortcuts=[0,1,2,3,4];var showLabels=true;var reducedEffects=false
     var dim=0.65;var recordAll=true;var lossSound=true;var introductionSeen=false;var relativePressure=true
     var canvas:[String:[CanvasItem]]=[:];var notes:[String:String]=[:]
 }
 struct DockDestination:Identifiable {
     var id:Int;var title:String;var icon:String;var explanation:String
     static let all:[DockDestination]=[
-        .init(id:0,title:"Painel",icon:"square.grid.2x2.fill",explanation:"Acompanhe os sensores. Toque em um valor para entender o parâmetro e ver seu gráfico; mantenha pressionado para ajustar o cartão. Valores antigos continuam visíveis com a indicação da última leitura."),
+        .init(id:0,title:"Painel",icon:"square.grid.2x2.fill",explanation:"Acompanhe os sensores. Um toque alterna tela cheia. Dois toques abrem a personalização; mantenha pressionado para ver o menu do sensor. Valores antigos continuam visíveis com a indicação da última leitura."),
         .init(id:1,title:"Cluster",icon:"gauge.with.dots.needle.67percent",explanation:"Monte seus instrumentos. Ative Editar para arrastar elementos pela grade, ajustar tamanhos e desfazer. Retrato e paisagem guardam posições independentes."),
         .init(id:2,title:"Diagnóstico",icon:"checklist",explanation:"Consulte os DTCs e suas descrições, gráficos e centrais secundárias. Apagar um código não corrige sua causa; o aplicativo solicita confirmação antes de enviar esse comando."),
         .init(id:3,title:"Oficina",icon:"wrench.and.screwdriver.fill",explanation:"Crie relatórios antes e depois do serviço, compare capturas e consulte procedimentos disponíveis para a central. Confira as pré-condições de cada teste."),
@@ -73,7 +73,7 @@ struct AdaptiveDock:View {
     }
     func group(_ ids:[Int])->some View {
         HStack(spacing:2){ForEach(ids,id:\.self){id in let item=DockDestination.all[id]
-            Button{if preview{selection=id}else{m.activePage=id;selection=id}}label:{VStack(spacing:3){Image(systemName:item.icon).foregroundStyle(selection==id ? Color(hex:m.prefs.accent).readableForeground:Color.primary).font(.system(size:19,weight:.semibold)).frame(width:34,height:27).background(selection==id ? Color(hex:m.prefs.accent):.clear,in:Circle());if m.experience.showLabels{Text(item.title).font(.system(size:10,weight:selection==id ? .bold:.regular)).lineLimit(1).minimumScaleFactor(0.65)}}.foregroundStyle(selection==id ? Color.primary:Color.secondary).frame(width:m.experience.showLabels ? 46:38,height:44)}.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("dock-\(id)")
+            Button{if preview{selection=id}else{m.activePage=id;selection=id}}label:{VStack(spacing:3){Image(systemName:item.icon).foregroundStyle(selection==id ? Color(hex:m.prefs.accent).readableForeground:Color.primary).font(.system(size:19,weight:.semibold)).frame(width:34,height:27).background(selection==id ? Color(hex:m.prefs.accent):.clear,in:Circle());if m.experience.showLabels{Text(item.title).font(.system(size:10,weight:selection==id ? .bold:.regular)).lineLimit(1).minimumScaleFactor(0.65)}}.foregroundStyle(selection==id ? Color.primary:Color.secondary).frame(width:m.experience.showLabels ? 46:38,height:44)}.buttonStyle(.plain).highPriorityGesture(LongPressGesture(minimumDuration:0.6).onEnded{_ in if id==4 && !preview{m.prefs.recording.toggle();m.save()}},including:id==4 && !preview ? .all:.none).accessibilityLabel(item.title).accessibilityIdentifier("dock-\(id)")
         }}.padding(3).modifier(DockSurface())
     }
 }
@@ -91,10 +91,10 @@ struct DockSettingsView:View {
             Toggle("Ocultar cabeçalho",isOn:$hideHeader)
             Toggle("Ocultar barra de status do iPhone",isOn:$hideStatus)
             Toggle("Ocultar dock",isOn:$hideDock)
-            Text("Use o botão de tela cheia no cabeçalho ou toque no espaço vazio do Painel. O botão Mostrar barras restaura a navegação.").font(.caption).foregroundStyle(.secondary)
+            Text("Use o botão de tela cheia no cabeçalho ou toque uma vez no Painel ou Cluster. O botão Mostrar barras restaura a navegação.").font(.caption).foregroundStyle(.secondary)
         }
         Section("Prévia"){AdaptiveDock(selection:$selected,settings:{},preview:true).environmentObject(m).padding(.vertical,8)}
-        Section("Aparência"){Picker("Estilo",selection:$m.experience.dockStyle){ForEach(["Expressive","Clássica","ColorOS"],id:\.self){Text($0)}};Toggle("Mostrar nomes",isOn:$m.experience.showLabels);Text("A dock diminui quando você remove um atalho. Na ColorOS, Painel e Configurações ficam separados.").font(.caption).foregroundStyle(.secondary)}
+        Section("Aparência"){Picker("Estilo",selection:$m.experience.dockStyle){ForEach(["Fotos","Expressive","Clássica","ColorOS"],id:\.self){Text($0)}};Toggle("Mostrar nomes",isOn:$m.experience.showLabels);Text("A dock diminui quando você remove um atalho. Na ColorOS, Painel e Configurações ficam separados.").font(.caption).foregroundStyle(.secondary)}
         Section("Atalhos · arraste para ordenar") {ForEach(m.experience.shortcuts,id:\.self){id in if (0...4).contains(id){Label(DockDestination.all[id].title,systemImage:DockDestination.all[id].icon)}}.onMove{from,to in m.experience.shortcuts.move(fromOffsets:from,toOffset:to)}.onDelete{indices in m.experience.shortcuts.remove(atOffsets:indices)}
             ForEach(DockDestination.all.filter{!m.experience.shortcuts.contains($0.id)}){item in Button{m.experience.shortcuts.append(item.id)}label:{Label("Adicionar "+item.title,systemImage:"plus")}}
         }

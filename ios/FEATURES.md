@@ -41,3 +41,10 @@ O IPA é unsigned, arm64, para assinatura pessoal antes de instalar. Não é uma
 
 ## Layout compacto iOS
 Cabeçalho único com nome completo, conexão e ações compactas; cartões densos com altura mínima de 46 pt, barras mais finas, unidades no mesmo texto do valor e sinalização de leitura antiga. Até 14 colunas no editor. Em Temas e navegação, cabeçalho, barra de status e dock podem ser ocultados separadamente no Painel e Cluster. Tela cheia por botão ou toque no espaço vazio do Painel; Mostrar barras restaura os controles. Preferências e transporte OBD existentes são preservados.
+
+## 3.2.28 — comparação com Android 3.2.27
+- Identidade visual: arte launcher_0_d original (vetor Android com gradientes), rasterizada sem transparência para iOS, sem velocímetro substituto. Versão e build reais nas configurações e no nome do IPA.
+- Cabeçalho próprio fora da barra de navegação, com quebra para duas linhas em largura reduzida.
+- Gestos: Android PanelUi.kt usa toque simples para barras e duplo para editar; iOS reproduz estes gestos de forma exclusiva; gráfico no editor e menu de contexto. Cluster: toque simples alterna barras, pressionar seleciona edição. Registros: pressionar alterna gravação CSV.
+- Dock Fotos como padrão de novas instalações; seleção existente preservada.
+- Não portada integralmente: estilos RS/ponteiros personalizados/G, importação/exportação de layout Cluster, backups Google Drive, opções detalhadas de opacidade e modos de barra, shiftlight junto à câmera, edge DTC, widgets e CarPlay. OBD, alarmes, gravação e perfis anteriores preservados. Android Auto, Haze/Vitro e Bluetooth SPP não são diretamente portáveis.

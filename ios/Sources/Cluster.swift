@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ClusterCanvasView: View {
     @EnvironmentObject var m: Dashboard
+    var chromeHidden=false
+    var onTapControls:()->Void = {}
     @State private var editing = false
     @State private var undo: [[CanvasItem]] = []
     @State private var selection: String?
@@ -12,16 +14,16 @@ struct ClusterCanvasView: View {
         GeometryReader { geometry in
             let wide = geometry.size.width > geometry.size.height
             let items = m.clusterItems(wide)
-            let height = max(420, geometry.size.height - 60)
+            let height = max(240, geometry.size.height - (chromeHidden && !editing ? 0:46))
             VStack(spacing: 6) {
-                controls(items, wide: wide)
+                if !chromeHidden || editing { controls(items, wide: wide) }
                 ScrollView {
                     ZStack(alignment: .topLeading) {
                         if editing { GridLines() }
                         ForEach(items) { item in
                             positioned(item, items: items, width: geometry.size.width, height: height, wide: wide)
                         }
-                    }.frame(height: height)
+                    }.frame(height: height).background{Color.primary.opacity(0.001).contentShape(Rectangle()).onTapGesture{if !editing{onTapControls()}}}
                 }
                 if editing, let id = selection {
                     Slider(value: sizeBinding(id, wide), in: 0.18...0.9, onEditingChanged: { started in
@@ -99,7 +101,8 @@ struct ClusterCanvasView: View {
                     m.setCluster(copy, wide)
                 }
             }.onEnded { _ in dragOrigin = nil })
-            .onTapGesture { if editing { selection = item.id } }
+            .onTapGesture { if editing { selection = item.id } else { onTapControls() } }
+            .onLongPressGesture { if !editing { editing=true;selection=item.id } }
             .contextMenu {
                 Button("Remover", role: .destructive) { remember(items); m.setCluster(items.filter { $0.id != item.id }, wide) }
                 NavigationLink("Ajustar escala e cores") { MeterEditor() }

@@ -24,27 +24,37 @@ struct RootView:View {
     private var headerHidden:Bool { dashboardPage && (hideHeader || immersive) }
     private var dockHidden:Bool { dashboardPage && (hideDock || immersive) }
     private var statusHidden:Bool { dashboardPage && (hideStatus || immersive) }
-    private func toggleImmersive(){withAnimation(.easeInOut(duration:0.2)){immersive.toggle()}}
+    private func toggleImmersive(){if immersive || headerHidden || dockHidden || statusHidden{restoreChrome()}else{immersive=true}}
     private func restoreChrome(){immersive=false;hideHeader=false;hideStatus=false;hideDock=false}
+    private var identity:some View {
+        VStack(alignment:.leading,spacing:1){
+            Text("FrenchDiag").font(.system(size:17,weight:.bold)).fixedSize(horizontal:true,vertical:false)
+            Text(m.profile.name).font(.system(size:11)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+        }.layoutPriority(3)
+    }
+    private var connectionBadge:some View {
+        Button{connection=true}label:{
+            HStack(spacing:4){Circle().fill(m.connected ? .green:m.connecting ? .orange:.gray).frame(width:6,height:6)
+                Text(m.connected ? "Conectado":m.connecting ? "Conectando":"Desconectado").font(.system(size:10,weight:.medium)).fixedSize()
+            }.padding(.horizontal,7).frame(height:28).background(.thinMaterial,in:Capsule()).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("Estado da conexão")
+    }
+    private var headerActions:some View {
+        HStack(spacing:0){
+            headerButton(m.prefs.recording ? "record.circle.fill":"record.circle",label:m.prefs.recording ? "Pausar gravação":"Iniciar gravação",color:m.prefs.recording ? .red:.primary){m.prefs.recording.toggle();m.save()}
+            if !m.faults.isEmpty{headerButton("exclamationmark.triangle.fill",label:"Falhas detectadas",color:.orange){m.activePage=2}}
+            if m.activePage==0{headerButton("slider.horizontal.3",label:"Personalizar painel",color:Color(hex:m.prefs.accent)){editPanel=true}}
+            if dashboardPage{headerButton("arrow.up.left.and.arrow.down.right",label:"Tela cheia",color:.primary){toggleImmersive()}}
+        }.padding(.horizontal,2).background(.thinMaterial,in:Capsule())
+    }
     private var compactHeader:some View {
-        HStack(spacing:6){
-            VStack(alignment:.leading,spacing:1){
-                Text("FrenchDiag").font(.system(size:16,weight:.bold)).lineLimit(1).fixedSize(horizontal:true,vertical:false)
-                Text(m.profile.name).font(.system(size:10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.65)
-            }.layoutPriority(2)
-            Spacer(minLength:0)
-            Button{connection=true}label:{
-                HStack(spacing:4){Circle().fill(m.connected ? .green:m.connecting ? .orange:.gray).frame(width:6,height:6)
-                    Text(m.connected ? "Conectado":m.connecting ? "Conectando":"Offline").font(.system(size:10,weight:.medium)).lineLimit(1)
-                }.padding(.horizontal,7).frame(height:28).modifier(GlassControl())
-            }.buttonStyle(.plain).accessibilityLabel("Estado da conexão")
-            HStack(spacing:0){
-                headerButton(m.prefs.recording ? "record.circle.fill":"record.circle",label:m.prefs.recording ? "Pausar gravação":"Iniciar gravação",color:m.prefs.recording ? .red:.primary){m.prefs.recording.toggle();m.save()}
-                if !m.faults.isEmpty{headerButton("exclamationmark.triangle.fill",label:"Falhas detectadas",color:.orange){m.activePage=2}}
-                if m.activePage==0{headerButton("slider.horizontal.3",label:"Personalizar painel",color:Color(hex:m.prefs.accent)){editPanel=true}}
-                if dashboardPage{headerButton("arrow.up.left.and.arrow.down.right",label:"Tela cheia",color:.primary){toggleImmersive()}}
-            }.padding(.horizontal,2).modifier(GlassControl())
-        }.frame(maxWidth:.infinity).padding(.horizontal,4)
+        ViewThatFits(in:.horizontal){
+            HStack(spacing:6){identity;Spacer(minLength:2);connectionBadge;headerActions}
+            VStack(alignment:.leading,spacing:3){
+                identity
+                HStack{connectionBadge;Spacer();headerActions}
+            }
+        }.padding(.horizontal,8).padding(.vertical,3).frame(maxWidth:.infinity,alignment:.leading)
     }
     private func headerButton(_ icon:String,label:String,color:Color,action:@escaping ()->Void)->some View {
         Button(action:action){Image(systemName:icon).font(.system(size:15,weight:.semibold)).foregroundStyle(color).frame(width:30,height:40).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(label)
@@ -54,8 +64,9 @@ struct RootView:View {
             if let image=UIImage(contentsOfFile:Store.url("background.jpg").path){Image(uiImage:image).resizable().scaledToFill().ignoresSafeArea().overlay(Color.black.opacity(m.experience.dim)).allowsHitTesting(false)}
             NavigationStack {
                 VStack(spacing:0) {
+                    if !headerHidden{compactHeader}
                     Group {switch m.activePage {
-                    case 1:ClusterCanvasView()
+                    case 1:ClusterCanvasView(chromeHidden:headerHidden,onTapControls:toggleImmersive)
                     case 2:DiagnosticHomeView()
                     case 3:WorkshopHomeView()
                     case 4:HistoryView()
@@ -81,8 +92,7 @@ struct RootView:View {
                     }
                 }
                 .navigationTitle(DockDestination.all[min(4,max(0,m.activePage))].title).navigationBarTitleDisplayMode(.inline)
-                .toolbar{ToolbarItem(placement:.principal){compactHeader}}
-                .toolbar(headerHidden ? .hidden:.visible,for:.navigationBar)
+                .toolbar(.hidden,for:.navigationBar)
                 .statusBarHidden(statusHidden)
             }
         }
@@ -95,10 +105,10 @@ struct RootView:View {
     }
 }
 struct DiagnosticHomeView:View {
-    var body:some View{List{NavigationLink{FaultsView()}label:{Label("Códigos de falha · DTC",systemImage:"checklist")};NavigationLink{MotorView()}label:{Label("Sensores e central",systemImage:"engine.combustion")};NavigationLink{GraphsView()}label:{Label("Gráficos ao vivo",systemImage:"chart.xyaxis.line")};NavigationLink{ComparisonView()}label:{Label("Comparar solicitado × medido",systemImage:"waveform.path")};NavigationLink{ModulesView()}label:{Label("Centrais secundárias",systemImage:"cpu")};NavigationLink{TPMSView()}label:{Label("Pressão dos pneus",systemImage:"car.side")}}}
+    var body:some View{List{NavigationLink{FaultsView().toolbar(.visible,for:.navigationBar)}label:{Label("Códigos de falha · DTC",systemImage:"checklist")};NavigationLink{MotorView().toolbar(.visible,for:.navigationBar)}label:{Label("Sensores e central",systemImage:"engine.combustion")};NavigationLink{GraphsView().toolbar(.visible,for:.navigationBar)}label:{Label("Gráficos ao vivo",systemImage:"chart.xyaxis.line")};NavigationLink{ComparisonView().toolbar(.visible,for:.navigationBar)}label:{Label("Comparar solicitado × medido",systemImage:"waveform.path")};NavigationLink{ModulesView().toolbar(.visible,for:.navigationBar)}label:{Label("Centrais secundárias",systemImage:"cpu")};NavigationLink{TPMSView().toolbar(.visible,for:.navigationBar)}label:{Label("Pressão dos pneus",systemImage:"car.side")}}}
 }
 struct WorkshopHomeView:View {
-    var body:some View{List{NavigationLink{WorkshopView()}label:{Label("Relatório antes / depois",systemImage:"doc.text.magnifyingglass")};NavigationLink{MotorView()}label:{Label("Procedimentos e testes",systemImage:"wrench.and.screwdriver")};NavigationLink{TripsView()}label:{Label("Viagens, mapa e consumo",systemImage:"map")};NavigationLink{CommunicationView()}label:{Label("Registro de comunicação",systemImage:"terminal")}}}
+    var body:some View{List{NavigationLink{WorkshopView().toolbar(.visible,for:.navigationBar)}label:{Label("Relatório antes / depois",systemImage:"doc.text.magnifyingglass")};NavigationLink{MotorView().toolbar(.visible,for:.navigationBar)}label:{Label("Procedimentos e testes",systemImage:"wrench.and.screwdriver")};NavigationLink{TripsView().toolbar(.visible,for:.navigationBar)}label:{Label("Viagens, mapa e consumo",systemImage:"map")};NavigationLink{CommunicationView().toolbar(.visible,for:.navigationBar)}label:{Label("Registro de comunicação",systemImage:"terminal")}}}
 }
 struct TPMSView:View {
     @EnvironmentObject var m:Dashboard
@@ -141,13 +151,13 @@ struct PanelView:View {
             if !m.connected && !m.connecting {HStack{Text(m.status).font(.caption).foregroundStyle(.secondary);Spacer();Button("Conectar"){m.connect()}.buttonStyle(.bordered)}.padding(.vertical,4)}
             if m.prefs.shiftEnabled && config.shiftPosition==0{ShiftStrip()}
             SpanLayout(columns:config.columns,spacing:config.dense ? 3:8){
-                ForEach(config.selected,id:\.self){key in if let p=m.params.first(where:{$0.label==key}){let tile=config.tiles[key] ?? Tile();ParameterTile(p:p,tile:tile,units:config.showUnits,shortLabels:config.shortLabels,landscape:landscape,dense:config.dense).layoutValue(key:SpanKey.self,value:tile.style=="card" ? tile.span:config.columns)}}
+                ForEach(config.selected,id:\.self){key in if let p=m.params.first(where:{$0.label==key}){let tile=config.tiles[key] ?? Tile();ParameterTile(p:p,tile:tile,units:config.showUnits,shortLabels:config.shortLabels,landscape:landscape,dense:config.dense,onSingleTap:onBlankTap).layoutValue(key:SpanKey.self,value:tile.style=="card" ? tile.span:config.columns)}}
             }
             if m.prefs.shiftEnabled && config.shiftPosition>0{ShiftStrip()}
             if !m.tpmsNotice.isEmpty{Text(m.tpmsNotice).font(.caption).foregroundStyle(.orange).padding(6)}
         }.padding(.horizontal,config.dense ? 4:8).padding(.bottom,config.dense ? 4:12)
             .frame(minHeight:g.size.height,alignment:.top)
-            .background{Color.clear.contentShape(Rectangle()).onTapGesture(perform:onBlankTap)}
+            .background{Color.primary.opacity(0.001).contentShape(Rectangle()).onTapGesture(perform:onBlankTap).accessibilityIdentifier("panel-blank")}
         }
         .sheet(isPresented:$edit){NavigationStack{PanelEditor(landscape:landscape).toolbar{ToolbarItem(placement:.confirmationAction){Button("Concluir"){edit=false}}}}}
     }}
@@ -155,7 +165,8 @@ struct PanelView:View {
 struct ParameterTile:View {
     @EnvironmentObject var m:Dashboard
     @State private var detail=false
-    let p:Param;let tile:Tile;let units:Bool;var shortLabels=true;var landscape=false;var dense=true
+    @State private var customize=false
+    let p:Param;let tile:Tile;let units:Bool;var shortLabels=true;var landscape=false;var dense=true;var onSingleTap:()->Void = {}
     var valueSize:Double{dense ? max(10,tile.fontSize*0.84):tile.fontSize}
     var body:some View {
         let data=m.display(p,m.readings[p.label]);let alarm=m.alarmOn(p)
@@ -193,9 +204,18 @@ struct ParameterTile:View {
         }.background(alarm ? Color.red.opacity(0.35):Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:dense ? 7:10))
             .overlay{RoundedRectangle(cornerRadius:dense ? 7:10).stroke(alarm ? .red:Color.primary.opacity(0.08),lineWidth:1)}
             .accessibilityElement(children:.combine)
-            .onTapGesture{detail=true}
+            .contentShape(Rectangle())
+            .gesture(TapGesture(count:2).exclusively(before:TapGesture()).onEnded{gesture in
+                switch gesture{case .first:customize=true;case .second:onSingleTap()}
+            })
+            .accessibilityIdentifier("parameter-"+p.label)
+            .accessibilityAction(named:Text("Personalizar parâmetro")){customize=true}
+            .accessibilityAction(named:Text("Ver gráfico")){detail=true}
+            .sheet(isPresented:$customize){NavigationStack{
+                TileEditor(key:p.label,landscape:landscape).toolbar{ToolbarItem(placement:.confirmationAction){Button("Concluir"){customize=false}}}
+            }}
             .sheet(isPresented:$detail){NavigationStack{ParameterDetail(p:p).toolbar{Button("Concluir"){detail=false}}}}
-            .contextMenu{NavigationLink("Ajustar parâmetro"){TileEditor(key:p.label,landscape:landscape)}}
+            .contextMenu{Button("Ajustar parâmetro"){customize=true};Button("Ver gráfico do sensor"){detail=true}}
     }
     @ViewBuilder var extrema:some View {if tile.showExtrema,let e=m.extrema[p.label]{Text("↓ \(number(e.0,0))  ↑ \(number(e.1,0)) \(p.unit) ECU").lineLimit(1).minimumScaleFactor(0.5)}}
 }
